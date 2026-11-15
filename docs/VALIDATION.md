@@ -203,12 +203,50 @@ No row of the CSV contradicts the SVG, the procedure or the firmware. The parts 
 - **NOT PERFORMED**: bench mode against a board. It has no profile to load here, and no ESP32 board was attached.
 - `c57e56c` resolves in `jasoneplumb/benchseed` to commit `c57e56c43fced584715f080984946edacf70586d` (GitHub API, 2026-11-15). It is the commit D24 records this repository as created from. Not checked: that its tree holds every removed file byte for byte.
 
+## Tests for the rules that refuse (issue #5)
+
+81 tests in four files under `targets/uno-q/tests/`, run by `python3 -m unittest discover -s targets/uno-q/tests`: **PASS** on Python 3.15.2, 3.12.14, 3.11.15 and 3.9.6 on macOS. The `ci` job runs the same command; its result on a hosted runner is the pull request's check.
+
+Every input is synthetic or a fake. **Nothing here is a measurement, and none of it ran on a board, a Pico 2, a serial port or a Linux target.** A pass shows what the three scripts do with the records and files they are given. It does not show that the recorder emits those records or that the UNO Q's kernel behaves as the fake does.
+
+| File | Tests | What stands in for the hardware |
+| --- | ---: | --- |
+| `test_analysis.py` | 3 | Synthetic records. As received from the archive, unchanged |
+| `test_window_rules.py` | 39 | Synthetic records |
+| `test_capture_trace.py` | 12 | A stand-in `serial` module installed before `host/capture.py` is loaded, a fake port that hands the reader thread fixed bytes, and a fake stdin. pyserial is not imported |
+| `test_suspend.py` | 27 | A temporary directory as `/sys/power`, a `Path` subclass that routes writes to a fake kernel and serves the boot ID, and a fake `time` module. `os.geteuid` and `os.sync` are replaced. Nothing is suspended, and no real time is slept |
+
+What each rule was shown to do:
+
+- **Saturated sample**: `valid_energy` false, and both intervals touching it are left out of the integral. One outside the window has no effect.
+- **Sequence number**: a skipped, a repeated and a backward number each make `valid_energy` false with timestamps evenly spaced and coverage at or above 98%, so the sequence rule is the one that fires.
+- **Interval length**: 25000 µs is integrated and 25001 µs is not; a 30 ms interval makes `valid_energy` false in a window long enough that coverage alone passes. A repeated and a backward timestamp are refused.
+- **Coverage threshold**: samples 1/64 s apart, which is exact in binary floating point. 98 of 100 steps covered gives a fraction equal to 0.98 and is valid; 97 of 100 is not; the 98-step case with the window one microsecond longer is not. In each, `gap_intervals` and `error_records` are 0, so coverage alone decides. Missing samples at the start count the same as at the end.
+- **`acq_error` and `start` records**: inside the window, including exactly on either bound, each makes `valid_energy` false; one microsecond outside either bound, neither does. Where a `parse_error` falls is issue #3's and is not tested here.
+- **`max_heartbeat_gap_s`**: the whole window when there is no edge, the stretch from the window start to the first edge, the stretch from the last edge to the end, the longest gap between edges, and edges outside the window ignored.
+- **`wake_to_end_s`**: `None` with zero and with two rising edges, a value with exactly one. A falling edge is not a wake.
+- **Marker lookup**: a missing mark and a duplicated mark are each refused with `ValueError`, through the function and through `analyze.py`'s command line on a trace file. A record of another type with the same name is not a mark.
+- **`capture.py`**: text that is not JSON, a truncated record, two records run together, JSON that is not an object, and bytes that are not UTF-8 each become one `parse_error` record carrying the raw line and a host timestamp and no `t_us`; the records either side are kept. A line split across reads is one record. An existing trace file, empty or not, is refused with `FileExistsError` and is byte-identical afterwards. What the recorder does when the port fails is issue #4's and is not tested here.
+- **`suspend.py`**: the bracketed entry of `mem_sleep` is read as the selection and every name as an offer. A state that is not offered, a missing or empty `mem_sleep`, and a `state` file without `mem` are each refused before anything is written. A selection the fake kernel does not honour is refused with no write to `state`, so no other state is entered. `estimated_suspended_s` is the boot-time clock's advance less the monotonic clock's: 12.5 for a 12.5 s fake suspend, 0 for one that returns at once and for `idle`. A changed boot ID gives `same_boot` false.
+
+Proving the tests can fail (D5): 35 single-line mutations of `analyze.py`, `capture.py` and `suspend.py` were applied one at a time (for example `>=.98` to `>.98`, `dt<=.025` to `dt<.025`, dropping the sequence check, `open(..., 'x')` to `'w'`, dropping the monotonic term from the suspended-time arithmetic, matching the mode as a substring of `mem_sleep`). The suite failed on each: 35 of 35. The mutation script was run by hand and is not in the repository or in CI.
+
+The one change to an imported file: `host/analyze.py`'s marker lookup was a function nested in `main()` and is now the module-level `mark(records, name)`, so a test can call it. Same condition, same message. `capture.py` and `suspend.py` are unchanged; they are loaded by path and their module globals are replaced for the duration of each test.
+
+Not covered, and found by reading:
+
+- The three refusals above are uncaught exceptions or `SystemExit` messages, not structured JSON (#24). The tests assert them as they are.
+- A `command_error` record does not affect `valid_energy`. REQ-008 says "no error record lies in it" without naming the types, and the analyzer counts `acq_error`, `parse_error` and `start` only. No test here takes a side.
+- `suspend.py` when the write to `state` itself fails (the kernel refusing the suspend): no fake for it and no test. As written the script would exit on the `OSError` without printing an "after" record.
+- A final line with no newline when the recorder stops is not written. Not tested; it borders on #4.
+- `firmware/pico2/main.py` and the sketch: still not run by anything.
+
 From the project root:
 
 ```sh
 npx markdownlint-cli2
 make -C tools test
-python3 targets/uno-q/tests/test_analysis.py
+python3 -m unittest discover -s targets/uno-q/tests
 python3 -c 'import ast,sys; [ast.parse(open(p, encoding="utf-8").read(), p) for p in sys.argv[1:]]' \
   targets/uno-q/host/analyze.py targets/uno-q/host/capture.py \
   targets/uno-q/target/suspend.py targets/uno-q/firmware/pico2/main.py

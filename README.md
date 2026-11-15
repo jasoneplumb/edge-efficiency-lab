@@ -12,7 +12,7 @@ The repository was created from the [benchseed](https://github.com/jasoneplumb/b
 ```sh
 npx markdownlint-cli2   # documentation lint
 make -C tools test      # inherited smoke harness: self-test, then recorded ESP32 captures
-python3 targets/uno-q/tests/test_analysis.py   # the analyzer's 3 synthetic tests
+python3 -m unittest discover -s targets/uno-q/tests   # the UNO Q scripts against synthetic records and fakes
 ```
 
 All three run in CI on every pull request and need no hardware and no pyserial. Everything else in `targets/uno-q/` needs the fixture, which has not been built; [targets/uno-q/PROCEDURE.md](targets/uno-q/PROCEDURE.md) is how to build and run it. Its relative paths resolve from `targets/uno-q/`.

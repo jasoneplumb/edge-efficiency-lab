@@ -28,12 +28,13 @@ def report(records,start,end):
             'boot_rising_edges':len(boots),'wake_rising_edges':len(wake),
             'wake_to_end_s':(end-wake[0])/1e6 if len(wake)==1 else None}
 
+def mark(records,name):
+    matches=[r['t_us'] for r in records if r.get('type')=='mark' and r.get('name')==name]
+    if len(matches)!=1: raise ValueError('Expected exactly one marker: '+name)
+    return matches[0]
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('trace');p.add_argument('--start',required=True);p.add_argument('--end',required=True);a=p.parse_args()
     with open(a.trace) as f: records=[json.loads(l) for l in f if l.strip()]
-    def mark(name):
-        matches=[r['t_us'] for r in records if r.get('type')=='mark' and r.get('name')==name]
-        if len(matches)!=1: raise ValueError('Expected exactly one marker: '+name)
-        return matches[0]
-    print(json.dumps(report(records,mark(a.start),mark(a.end)),indent=2))
+    print(json.dumps(report(records,mark(records,a.start),mark(records,a.end)),indent=2))
 if __name__=='__main__':main()

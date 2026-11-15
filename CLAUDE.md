@@ -38,16 +38,21 @@ verbatim captures in `tools/testdata/` contain, and
 ```bash
 npx markdownlint-cli2   # ci job
 make -C tools test      # ci job — smoke-harness self-test + verbatim-capture parse
-python3 targets/uno-q/tests/test_analysis.py   # ci job — the analyzer's synthetic tests
+python3 -m unittest discover -s targets/uno-q/tests   # ci job — every test_*.py for the UNO Q host and target scripts
 ```
 
-None of the three needs a board or pyserial. `host/capture.py` does need
-pyserial (`targets/uno-q/host/requirements.txt`) and a recorder, and is not
-run in CI.
+None of the three needs a board or pyserial. The third runs every
+`test_*.py` in that directory: the analyzer on synthetic records, the
+recorder's trace writing against a fake serial port, and `target/suspend.py`
+against a fake `/sys/power` and a fake clock. `host/capture.py` itself needs
+pyserial (`targets/uno-q/host/requirements.txt`) and a recorder; CI runs it
+only against the stand-in `serial` module the test installs.
 
 **CI builds no firmware and touches no board.** A green run means the
-markdown is clean, the harness's host tests pass and the analyzer's synthetic
-tests pass — nothing more. The UNO Q sketch and the Pico 2 recorder under
+markdown is clean, the harness's host tests pass and the UNO Q scripts pass
+their tests against synthetic records and fakes — nothing more. A fake serial
+port and a fake `/sys/power` show what the scripts do with what they are
+given, not what a Pico 2 or the UNO Q's kernel gives them. The UNO Q sketch and the Pico 2 recorder under
 `targets/uno-q/firmware/` are not compiled or run by anything here
 (docs/VALIDATION.md).
 

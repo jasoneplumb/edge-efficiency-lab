@@ -1,0 +1,346 @@
+"""target/suspend.py against a fake /sys/power and a fake clock (issue #5).
+
+REQ-012: the requested state is entered only if the image offers it, and no
+other state is substituted. REQ-013: a record before and after, and from them
+the suspended duration and whether the boot ID changed.
+
+Nothing here is a kernel. FakeKernel imitates the two sysfs behaviours the
+script depends on, as the kernel's documentation describes them: writing a
+state name to mem_sleep moves the brackets, and writing "mem" to state blocks
+until resume. Whether the UNO Q's image behaves that way is measured on the
+board (#10), not here. The script is not run as root, sleeps for no real time
+and suspends nothing.
+"""
+import contextlib
+import importlib.util
+import io
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+SUSPEND = pathlib.Path(__file__).resolve().parents[1] / 'target' / 'suspend.py'
+BOOT_ID = '/proc/sys/kernel/random/boot_id'
+
+spec = importlib.util.spec_from_file_location('suspend_under_test', SUSPEND)
+suspend = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(suspend)
+
+
+class FakeClock:
+    """Stands in for the `time` module. CLOCK_BOOTTIME counts suspended time; the monotonic clock does not."""
+
+    CLOCK_BOOTTIME = 'CLOCK_BOOTTIME'
+
+    def __init__(self):
+        self.boottime_ns = 900_000_000_000
+        self.mono_ns = 400_000_000_000
+        self.slept = []
+
+    def clock_gettime_ns(self, clock):
+        if clock != self.CLOCK_BOOTTIME:
+            raise AssertionError('unexpected clock: %r' % (clock,))
+        return self.boottime_ns
+
+    def monotonic_ns(self):
+        return self.mono_ns
+
+    def run(self, ns):
+        self.boottime_ns += ns
+        self.mono_ns += ns
+
+    def suspend(self, ns):
+        self.boottime_ns += ns
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.run(int(seconds * 1e9))
+
+
+class FakeKernel:
+    """A directory standing in for /sys/power, and what a write to it does."""
+
+    AWAKE_NS = 3_000_000  # time spent awake on the way into and out of suspend
+
+    def __init__(self, root, mem_sleep='s2idle [deep]', state='freeze mem', suspended_ns=12_500_000_000,
+                 honours_selection=True, boot_id='11111111-2222-3333-4444-555555555555',
+                 boot_id_after=None):
+        self.root = pathlib.Path(root)
+        self.clock = FakeClock()
+        self.suspended_ns = suspended_ns
+        self.honours_selection = honours_selection
+        self.boot_id = boot_id
+        self.boot_id_after = boot_id_after
+        self.log = []
+        stats = self.root / 'suspend_stats'
+        stats.mkdir()
+        (stats / 'success').write_text('4\n')
+        (stats / 'fail').write_text('0\n')
+        (stats / 'last_failed_dev').write_text('\n')
+        (stats / 'a_directory').mkdir()
+        if mem_sleep is not None:
+            (self.root / 'mem_sleep').write_text(mem_sleep + '\n')
+        if state is not None:
+            (self.root / 'state').write_text(state + '\n')
+
+    def selected(self):
+        return (self.root / 'mem_sleep').read_text().strip()
+
+    def write(self, name, data):
+        self.log.append((name, data))
+        value = data.strip()
+        if name == 'mem_sleep':
+            offered = self.selected().replace('[', '').replace(']', '').split()
+            if self.honours_selection and value in offered:
+                (self.root / 'mem_sleep').write_text(
+                    ' '.join('[%s]' % m if m == value else m for m in offered) + '\n')
+        elif name == 'state' and value == 'mem':
+            self.clock.run(self.AWAKE_NS)
+            self.clock.suspend(self.suspended_ns)
+            if self.boot_id_after is not None:
+                self.boot_id = self.boot_id_after
+            success = self.root / 'suspend_stats' / 'success'
+            if success.exists():
+                success.write_text('%d\n' % (int(success.read_text()) + 1))
+        else:
+            raise AssertionError('unexpected write to %s: %r' % (name, data))
+
+    def path_class(kernel):
+        """A Path whose writes under the fake root go to this kernel, and which serves its boot ID."""
+        class SysfsPath(type(pathlib.Path())):
+            def write_text(self, data, *args, **kwargs):
+                if self.parent != kernel.root:
+                    raise AssertionError('write outside the fake /sys/power: %s' % self)
+                kernel.write(self.name, data)
+                return len(data)
+
+            def read_text(self, *args, **kwargs):
+                if str(self) == BOOT_ID:
+                    return kernel.boot_id + '\n'
+                if kernel.root not in self.parents:
+                    raise AssertionError('read outside the fake /sys/power: %s' % self)
+                return super().read_text(*args, **kwargs)
+        return SysfsPath
+
+
+class SuspendCase(unittest.TestCase):
+    def kernel(self, **kwargs):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return FakeKernel(tmp.name, **kwargs)
+
+    def run_script(self, kernel, *argv, euid=0):
+        """Run suspend.main(). Returns the JSON objects it printed; raises what it raises."""
+        path = kernel.path_class()
+        out = io.StringIO()
+        with mock.patch.object(suspend, 'Path', path), mock.patch.object(suspend, 'P', path(kernel.root)), \
+                mock.patch.object(suspend, 'time', kernel.clock), \
+                mock.patch.object(suspend.os, 'geteuid', lambda: euid, create=True), \
+                mock.patch.object(suspend.os, 'sync', lambda: kernel.log.append('sync')), \
+                mock.patch.object(sys, 'argv', ['suspend.py', *argv]), contextlib.redirect_stdout(out):
+            try:
+                suspend.main()
+            finally:
+                self.printed = [json.loads(line) for line in out.getvalue().splitlines()]
+        return self.printed
+
+    def assert_refused(self, kernel, mode, message, euid=0):
+        with self.assertRaises(SystemExit) as raised:
+            self.run_script(kernel, mode, euid=euid)
+        self.assertEqual(raised.exception.code, message)
+        # Refused before anything was reported, and without asking for a suspend.
+        self.assertEqual(self.printed, [])
+        self.assertNotIn(('state', 'mem\n'), kernel.log)
+        self.assertNotIn('sync', kernel.log)
+
+
+class ReadingMemSleep(SuspendCase):
+    """The brackets in mem_sleep mark the selected state; every name in the file is offered."""
+
+    def test_requested_state_already_selected(self):
+        k = self.kernel(mem_sleep='s2idle [deep]')
+        before, after = self.run_script(k, 'deep')
+        self.assertEqual(k.selected(), 's2idle [deep]')
+        self.assertEqual(before['mem_sleep'], 's2idle [deep]')
+        self.assertEqual(after['mem_sleep'], 's2idle [deep]')
+
+    def test_requested_state_offered_but_not_selected(self):
+        k = self.kernel(mem_sleep='[s2idle] deep')
+        before, after = self.run_script(k, 'deep')
+        self.assertEqual(before['mem_sleep'], 's2idle [deep]')
+        # Selected, then synced, then suspended: in that order, and nothing else written.
+        self.assertEqual(k.log, [('mem_sleep', 'deep\n'), 'sync', ('state', 'mem\n')])
+
+    def test_s2idle_can_be_selected_away_from_deep(self):
+        k = self.kernel(mem_sleep='s2idle [deep]')
+        before, _ = self.run_script(k, 's2idle')
+        self.assertEqual(before['mem_sleep'], '[s2idle] deep')
+
+    def test_three_states_offered(self):
+        k = self.kernel(mem_sleep='[s2idle] shallow deep')
+        before, _ = self.run_script(k, 'deep')
+        self.assertEqual(before['mem_sleep'], 's2idle shallow [deep]')
+
+    def test_only_state_offered(self):
+        k = self.kernel(mem_sleep='[s2idle]')
+        before, _ = self.run_script(k, 's2idle')
+        self.assertEqual(before['mem_sleep'], '[s2idle]')
+
+
+class Refusals(SuspendCase):
+    """REQ-012: stop with an error; never enter a state other than the one asked for."""
+
+    def test_state_not_offered(self):
+        k = self.kernel(mem_sleep='[s2idle]')
+        self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
+        self.assertEqual(k.log, [])
+        self.assertEqual(k.selected(), '[s2idle]')
+
+    def test_state_not_offered_among_others(self):
+        k = self.kernel(mem_sleep='[s2idle] shallow')
+        self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
+        self.assertEqual(k.log, [])
+
+    def test_a_name_that_only_contains_the_request_is_not_an_offer(self):
+        k = self.kernel(mem_sleep='[s2idle] deeper')
+        self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
+        self.assertEqual(k.log, [])
+
+    def test_no_mem_sleep_file(self):
+        k = self.kernel(mem_sleep=None)
+        self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
+        self.assert_refused(k, 's2idle', 'Unsupported mode; no fallback')
+        self.assertEqual(k.log, [])
+
+    def test_empty_mem_sleep_file(self):
+        k = self.kernel(mem_sleep='')
+        self.assert_refused(k, 's2idle', 'Unsupported mode; no fallback')
+        self.assertEqual(k.log, [])
+
+    def test_kernel_does_not_offer_mem_in_state(self):
+        for state in ('freeze', 'freeze disk', '', None):
+            k = self.kernel(mem_sleep='s2idle [deep]', state=state)
+            self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
+            self.assertEqual(k.log, [], state)
+
+    def test_selection_that_does_not_take_is_refused(self):
+        k = self.kernel(mem_sleep='[s2idle] deep', honours_selection=False)
+        self.assert_refused(k, 'deep', 'Mode selection failed')
+        # It asked for deep, the kernel kept s2idle, and it did not suspend in s2idle instead.
+        self.assertEqual(k.log, [('mem_sleep', 'deep\n')])
+        self.assertEqual(k.selected(), '[s2idle] deep')
+
+    def test_not_root(self):
+        k = self.kernel()
+        for mode in ('deep', 's2idle', 'idle'):
+            self.assert_refused(k, mode, 'Run via sudo', euid=1000)
+        self.assertEqual(k.log, [])
+
+    def test_unknown_mode_is_rejected_by_the_parser(self):
+        k = self.kernel()
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            self.run_script(k, 'shallow')
+        self.assertEqual(raised.exception.code, 2)
+        self.assertEqual(k.log, [])
+
+
+class SuspendedTime(SuspendCase):
+    """REQ-013: suspended time is the boot-time clock's advance less the monotonic clock's."""
+
+    def test_suspended_duration(self):
+        k = self.kernel(suspended_ns=12_500_000_000)
+        before, after = self.run_script(k, 'deep')
+        self.assertEqual(after['estimated_suspended_s'], 12.5)
+        self.assertEqual(after['boottime_ns'] - before['boottime_ns'], 12_500_000_000 + k.AWAKE_NS)
+        self.assertEqual(after['monotonic_ns'] - before['monotonic_ns'], k.AWAKE_NS)
+
+    def test_time_awake_is_not_counted_as_suspended(self):
+        k = self.kernel(suspended_ns=2_000_000_000)
+        k.AWAKE_NS = 750_000_000
+        _, after = self.run_script(k, 's2idle')
+        self.assertEqual(after['estimated_suspended_s'], 2.0)
+
+    def test_suspend_that_returns_at_once_reports_zero(self):
+        # SPEC: a suspend that returns immediately is a failed trial. The script
+        # does not judge it; it reports the zero that lets the caller do so.
+        k = self.kernel(suspended_ns=0)
+        _, after = self.run_script(k, 'deep')
+        self.assertEqual(after['estimated_suspended_s'], 0.0)
+        self.assertTrue(after['same_boot'])
+
+    def test_sub_second_suspend(self):
+        k = self.kernel(suspended_ns=250_000_000)
+        _, after = self.run_script(k, 'deep')
+        self.assertEqual(after['estimated_suspended_s'], .25)
+
+    def test_idle_sleeps_and_reports_no_suspended_time(self):
+        k = self.kernel(mem_sleep='[s2idle] deep')
+        before, after = self.run_script(k, 'idle', '--idle-seconds', '7.5')
+        self.assertEqual(k.clock.slept, [7.5])
+        self.assertEqual(after['estimated_suspended_s'], 0.0)
+        self.assertEqual(after['monotonic_ns'] - before['monotonic_ns'], 7_500_000_000)
+        # Idle neither selects a state nor suspends.
+        self.assertEqual(k.log, ['sync'])
+        self.assertEqual(k.selected(), '[s2idle] deep')
+
+    def test_idle_defaults_to_twenty_seconds(self):
+        k = self.kernel()
+        self.run_script(k, 'idle')
+        self.assertEqual(k.clock.slept, [20])
+
+    def test_idle_needs_no_sleep_state(self):
+        k = self.kernel(mem_sleep=None, state=None)
+        before, after = self.run_script(k, 'idle')
+        self.assertIsNone(before['mem_sleep'])
+        self.assertIsNone(before['state'])
+        self.assertEqual(after['estimated_suspended_s'], 0.0)
+
+    def test_suspending_does_not_sleep_in_the_script(self):
+        k = self.kernel()
+        self.run_script(k, 'deep')
+        self.assertEqual(k.clock.slept, [])
+
+
+class Records(SuspendCase):
+    """REQ-013 and the contract: one JSON object before and one after, on stdout."""
+
+    def test_two_records_with_the_reported_fields(self):
+        k = self.kernel()
+        before, after = self.run_script(k, 'deep')
+        fields = {'phase', 'boot_id', 'boottime_ns', 'monotonic_ns', 'suspend_stats', 'mem_sleep', 'state'}
+        self.assertEqual(set(before), fields)
+        self.assertEqual(set(after), fields | {'estimated_suspended_s', 'same_boot'})
+        self.assertEqual((before['phase'], after['phase']), ('before', 'after'))
+        self.assertEqual(before['state'], 'freeze mem')
+        self.assertEqual(before['boot_id'], '11111111-2222-3333-4444-555555555555')
+
+    def test_same_boot(self):
+        _, after = self.run_script(self.kernel(), 'deep')
+        self.assertTrue(after['same_boot'])
+
+    def test_changed_boot_id_is_reported(self):
+        k = self.kernel(boot_id_after='99999999-8888-7777-6666-555555555555')
+        before, after = self.run_script(k, 'deep')
+        self.assertFalse(after['same_boot'])
+        self.assertNotEqual(before['boot_id'], after['boot_id'])
+
+    def test_suspend_statistics_are_read_before_and_after(self):
+        k = self.kernel()
+        before, after = self.run_script(k, 'deep')
+        # Files only: the directory inside suspend_stats is skipped.
+        self.assertEqual(before['suspend_stats'], {'success': '4', 'fail': '0', 'last_failed_dev': ''})
+        self.assertEqual(after['suspend_stats'], {'success': '5', 'fail': '0', 'last_failed_dev': ''})
+
+    def test_missing_suspend_statistics_are_an_empty_object(self):
+        k = self.kernel()
+        for p in sorted((k.root / 'suspend_stats').iterdir()):
+            p.rmdir() if p.is_dir() else p.unlink()
+        (k.root / 'suspend_stats').rmdir()
+        before, _ = self.run_script(k, 'deep')
+        self.assertEqual(before['suspend_stats'], {})
+
+
+if __name__ == '__main__':
+    unittest.main()

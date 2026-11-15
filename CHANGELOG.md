@@ -11,6 +11,8 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 - The analyzer's three synthetic tests run in the `ci` job
 - `docs/VALIDATION.md`: the archive's cited facts checked against their sources, each quoted with its revision, hash and the date read, and the wiring CSV compared with the SVG and the procedure row by row. Nothing under `targets/uno-q/` is changed (#6)
 - Issues #18 and #19, found by that check: two DMM checks to make before wiring, and a connection missing from the wiring list
+- Tests for every rule that makes the analyzer refuse a window, for the marker lookup, for `capture.py`'s `parse_error` records and its refusal to overwrite a trace, and for `target/suspend.py` against a fake `/sys/power` and a fake clock: 78 tests in three new files under `targets/uno-q/tests/`, none needing a board or pyserial (#5)
+- Issue #24, found while writing them: the analyzer's and the recorder's refusals are tracebacks, not structured verdicts
 - `docs/DECISIONS.md` D25: one directory per device under test, under `targets/`
 - `SPEC.md`: draft requirements, contracts, invariants and acceptance criteria, derived from the UNO Q Power Lab archive, revision 0.1
 - `docs/IMPLEMENTATION_PLAN.md` and `docs/VALIDATION.md`
@@ -21,6 +23,8 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 ### Changed
 - README and CLAUDE.md describe this repository, not the template it came from
 - CI is one `ci` job (markdown lint, the inherited smoke-harness host tests, then the UNO Q analyzer's synthetic tests)
+- The `ci` job runs every `test_*.py` under `targets/uno-q/tests/` by discovery, not `test_analysis.py` alone (#5)
+- `targets/uno-q/host/analyze.py`: the marker lookup is the module-level `mark(records, name)`, moved out of `main()` so it can be tested. No behaviour change (#5)
 - The review workflow is the label-triggered one from visual-analytics-toolkit, with its concurrency group on the job and a prompt for this repository
 - `NOTICE` names edge-efficiency-lab and states that portions derive from benchseed. The license stays Apache-2.0 and `LICENSE` is unchanged (#2)
 - `CLAUDE.md` describes `tools/` as bench practice and no longer carries the firmware cross-build, the pinned Zephyr toolchain, board profiles or per-family serial discipline (#2)

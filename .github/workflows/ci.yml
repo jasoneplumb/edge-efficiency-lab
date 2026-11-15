@@ -11,11 +11,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# What a green run means: the markdown is clean, and the inherited smoke
-# harness passes its host tests, including the self-test that proves it can
-# fail. Nothing here builds firmware, touches a board, or measures power
-# (docs/VALIDATION.md). The lab's own synthetic tests join this job when
-# the archive is imported (issue #1).
+# What a green run means: the markdown is clean, the inherited smoke harness
+# passes its host tests, including the self-test that proves it can fail, and
+# the UNO Q analyzer passes its synthetic tests. Those tests need no board
+# and no pyserial. Nothing here builds firmware, touches a board, or measures
+# power (docs/VALIDATION.md).
 jobs:
   ci:
     runs-on: ubuntu-latest
@@ -30,3 +30,4 @@ jobs:
 
       - run: npx --yes markdownlint-cli2
       - run: make -C tools test
+      - run: python3 targets/uno-q/tests/test_analysis.py

@@ -2,9 +2,9 @@
 Whole-board DC energy and wake behavior of edge devices, measured by an instrument that is separate from the device under test. The first target is the Arduino UNO Q.
 
 ## Status
-Inception, 2026-11-15. Nothing has been measured, and no hardware has been built.
+Imported, not yet built, 2026-11-15. Nothing has been measured, and no hardware has been built.
 
-The first experiment asks whether the UNO Q's STM32U585 keeps running while its Qualcomm QRB2210 is in deep suspend, whether the STM32 can wake Linux through a GPIO, and what the board draws in each state. It exists as an archive, UNO Q Power Lab revision 0.1 (2026-11-14), which is not in this repository yet ([#1](https://github.com/jasoneplumb/edge-efficiency-lab/issues/1)). [SPEC.md](SPEC.md) states what the lab must do, [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) orders the work, and [docs/VALIDATION.md](docs/VALIDATION.md) records what has been checked and what has not.
+The first experiment asks whether the UNO Q's STM32U585 keeps running while its Qualcomm QRB2210 is in deep suspend, whether the STM32 can wake Linux through a GPIO, and what the board draws in each state. It is in [`targets/uno-q/`](targets/uno-q/), imported verbatim from the archive UNO Q Power Lab revision 0.1 (2026-11-14) ([#1](https://github.com/jasoneplumb/edge-efficiency-lab/issues/1)). The archive states that no physical test was performed in creating it and that its code is a first-pass implementation. [targets/uno-q/PROCEDURE.md](targets/uno-q/PROCEDURE.md) is its build and test procedure: parts, wiring, firmware, calibration and the three measurement phases. [SPEC.md](SPEC.md) states what the lab must do, [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) orders the work, and [docs/VALIDATION.md](docs/VALIDATION.md) records what has been checked and what has not.
 
 The repository was created from the [benchseed](https://github.com/jasoneplumb/benchseed) template and still carries its ESP32 and Zephyr bench: firmware in `app/` and `bridge/`, five board profiles in `boards/`, and the smoke harness in `tools/`. The first experiment uses none of it. What it is for here is undecided ([#2](https://github.com/jasoneplumb/edge-efficiency-lab/issues/2)); until then it is kept as received.
 
@@ -12,9 +12,12 @@ The repository was created from the [benchseed](https://github.com/jasoneplumb/b
 ```sh
 npx markdownlint-cli2   # documentation lint
 make -C tools test      # inherited smoke harness: self-test, then recorded board captures
+python3 targets/uno-q/tests/test_analysis.py   # the analyzer's 3 synthetic tests
 ```
 
-Both run in CI on every pull request and need no hardware. There is nothing else to run until the archive is imported.
+All three run in CI on every pull request and need no hardware and no pyserial. Everything else in `targets/uno-q/` needs the fixture, which has not been built; [targets/uno-q/PROCEDURE.md](targets/uno-q/PROCEDURE.md) is how to build and run it. Its relative paths resolve from `targets/uno-q/`.
+
+Each device under test has one directory under `targets/`. A second device gets a sibling of `targets/uno-q/`.
 
 ## The first experiment
 A regulated 5 V supply feeds the UNO Q through a 10 mΩ shunt. An INA228 on that shunt is read at 100 Hz by a Raspberry Pi Pico 2, which is powered from the host, not from the UNO Q. The Pico also watches three of the STM32's pins (a heartbeat, a boot marker and the wake output) and stamps every sample, edge and operator mark with its own clock. The host records that stream as one JSON record per line and integrates energy between two named marks.
@@ -40,6 +43,7 @@ The measurement is 100 Hz polling, so it supports energy over seconds, not sub-m
 ## Documents
 - [SPEC.md](SPEC.md): requirements, contracts, invariants and acceptance criteria.
 - [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md): what is done, what is next, and the open decisions.
+- [targets/uno-q/PROCEDURE.md](targets/uno-q/PROCEDURE.md): the UNO Q experiment's build and test procedure, imported verbatim.
 - [docs/VALIDATION.md](docs/VALIDATION.md): dated record of what was checked, how, and what was not.
-- [docs/DECISIONS.md](docs/DECISIONS.md): append-only decisions, D1 to D23 inherited from benchseed.
+- [docs/DECISIONS.md](docs/DECISIONS.md): append-only decisions. D1 to D23 are inherited from benchseed; D24 onward are this repository's.
 - [CHANGELOG.md](CHANGELOG.md).

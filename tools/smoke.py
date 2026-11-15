@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """benchseed smoke gate: flash a board profile and assert its boot report.
 
+Kept in edge-efficiency-lab as bench practice (docs/DECISIONS.md D26), not as
+a gate on this lab's devices: the board profiles it reads, `boards/`, and the
+firmware it flashes, `app/` and `bridge/`, were removed and remain in
+benchseed at c57e56c. The host-side modes below still run in CI against the
+recorded captures and read no profile. Bench mode has no profile to load
+here and refuses with a structured `profile-not-found`. What follows
+describes the harness as it was received.
+
 Emits exactly one JSON object on stdout and nothing else there; diagnostics
 would be prose, and prose is not a result. Exit 0 iff the verdict passes.
 
@@ -40,10 +48,26 @@ BRIDGE_PREFIX = "bridge: "
 BACKUP_DIR = pathlib.Path.home() / "benchseed-flash-backup"
 
 
+class ProfileError(Exception):
+    """Carries a structured payload, like bench.BenchError; main() emits it."""
+
+    def __init__(self, payload):
+        super().__init__(payload.get("error", "profile error"))
+        self.payload = payload
+
+
 def load_profile(name):
     path = ROOT / "boards" / name / "profile.json"
-    with open(path) as f:
-        return json.load(f)
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise ProfileError({
+            "error": "profile-not-found", "profile": name,
+            "searched": str(path),
+            "detail": "no such board profile; this repository carries none "
+                      "(docs/DECISIONS.md D26), and benchseed's are at c57e56c",
+        }) from None
 
 
 def _parse_prefixed(line, prefix):

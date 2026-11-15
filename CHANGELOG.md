@@ -12,12 +12,17 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 - `docs/DECISIONS.md` D25: one directory per device under test, under `targets/`
 - `SPEC.md`: draft requirements, contracts, invariants and acceptance criteria, derived from the UNO Q Power Lab archive, revision 0.1
 - `docs/IMPLEMENTATION_PLAN.md` and `docs/VALIDATION.md`
+- `tools/smoke.py` refuses a missing board profile with a structured `profile-not-found`, and `make -C tools test` asserts it
+- `docs/DECISIONS.md` D26: the inherited ESP32 bench is removed and `tools/` is kept as bench practice
 - Issues #1 to #14: importing the archive, two defects and the test gaps found reading it, checking its cited facts, hardware bring-up, and the three measurement phases
 
 ### Changed
 - README and CLAUDE.md describe this repository, not the template it came from
 - CI is one `ci` job (markdown lint, the inherited smoke-harness host tests, then the UNO Q analyzer's synthetic tests)
 - The review workflow is the label-triggered one from visual-analytics-toolkit, with its concurrency group on the job and a prompt for this repository
+- `NOTICE` names edge-efficiency-lab and states that portions derive from benchseed. The license stays Apache-2.0 and `LICENSE` is unchanged (#2)
+- `CLAUDE.md` describes `tools/` as bench practice and no longer carries the firmware cross-build, the pinned Zephyr toolchain, board profiles or per-family serial discipline (#2)
 
 ### Removed
+- `app/` and `bridge/` (Zephyr firmware) and `boards/` (five ESP32 board profiles), inherited from benchseed and used by nothing here. They remain in benchseed at `c57e56c` (#2)
 - The review workflow's dispatch path for reviewing a pinned commit, which served a benchloop protocol this repository does not use

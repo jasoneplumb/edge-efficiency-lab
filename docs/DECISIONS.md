@@ -582,3 +582,48 @@ exclude that one file rather than edit it.
 
 Not decided here: what the inherited ESP32 bench is for (#2), which is the
 other decision that shapes the tree.
+
+## D26 — the inherited ESP32 bench is removed, and `tools/` stays as bench practice (2026-11-15)
+
+Issue #2, left open by D24 and D25, is decided. The issue text calls this
+entry D25; that number was taken by the import the same day, so it is D26.
+
+**Removed.** `app/` and `bridge/` (the Zephyr firmware), `boards/` (the five
+ESP32 board profiles: `esp32c3_devkitm`, `esp32h2_devkitm`, `esp32s3_devkitm`,
+`m5stack_cores3` and `adafruit_feather_esp32s2_tft`), and the sections of
+`CLAUDE.md` that existed only for them: the firmware cross-build, the pinned
+Zephyr toolchain, board profiles, and per-family serial discipline. The first
+experiment's device under test is an Arduino UNO Q and its recorder is a
+Pico 2 running MicroPython; none of the removed content was used by it, and
+none of it was built, flashed or run in this repository. All of it remains
+available in benchseed at `c57e56c`, the commit this repository was created
+from.
+
+**Kept.** `tools/smoke.py`, `tools/bench.py`, `tools/Makefile` and
+`tools/testdata/`, as practice and not as a gate on this lab's devices. They
+are a working example of three rules the lab's own tooling follows: ports
+resolved by USB descriptor and never by device name (D12), one
+machine-readable JSON verdict, and a gate that proves it can fail before a
+pass is trusted (D5). `make -C tools test` stays in CI.
+
+The host tests did not depend on what was removed. `--selftest` and
+`--capture` read no profile; each capture's expected board name is passed on
+the command line. Only bench mode reads `boards/<profile>/profile.json`. With
+no profile in the tree it failed with a generic `FileNotFoundError` payload,
+so `load_profile` now refuses with a structured `profile-not-found`, and the
+Makefile asserts that refusal. No existing test was changed or removed. No
+profile was kept: none was needed to make the host tests honest.
+
+The `"benchseed: "` prefix stays in the harness and the captures, which are
+verbatim board output. `tools/bench.py` still carries its ESP32-specific
+paths (`esptool`, the S2's identity rule); they are unreachable here without
+a profile and are left as received.
+
+**History.** D1 to D24 are kept verbatim, and D25 is untouched. Many of
+D1 to D23 describe `boards/`, `app/` or `bridge/` files that are no longer
+in this tree, and they are not annotated one by one; D24's "what did not change" list is superseded for
+`app/`, `bridge/`, `boards/` and `NOTICE`. Read them against benchseed at
+`c57e56c`.
+
+**License.** Apache-2.0 is kept. `LICENSE` is unchanged. `NOTICE` now names
+edge-efficiency-lab and states that portions derive from benchseed.

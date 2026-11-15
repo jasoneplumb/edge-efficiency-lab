@@ -46,8 +46,6 @@ AC-005 Endurance: the result of 100 consecutive cycles per configuration is repo
 Per-rail power inside the device, sub-millisecond transients and true peak current, unattended cycling, and production reliability claims.
 
 ## Open decisions
-- What the ESP32 bench inherited from the template is for (#2).
-- The license. `LICENSE` is Apache-2.0 and `NOTICE` names benchseed, both inherited and not yet decided for this repository.
 - Whether the energy integral uses each sample's emit time or its conversion start time (#8).
 - The accuracy the lab claims, set by calibration (#7).
 - Whether the recorder stays MicroPython with polling or moves to C with a hardware timer.

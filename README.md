@@ -6,12 +6,12 @@ Imported, not yet built, 2026-11-15. Nothing has been measured, and no hardware 
 
 The first experiment asks whether the UNO Q's STM32U585 keeps running while its Qualcomm QRB2210 is in deep suspend, whether the STM32 can wake Linux through a GPIO, and what the board draws in each state. It is in [`targets/uno-q/`](targets/uno-q/), imported verbatim from the archive UNO Q Power Lab revision 0.1 (2026-11-14) ([#1](https://github.com/jasoneplumb/edge-efficiency-lab/issues/1)). The archive states that no physical test was performed in creating it and that its code is a first-pass implementation. [targets/uno-q/PROCEDURE.md](targets/uno-q/PROCEDURE.md) is its build and test procedure: parts, wiring, firmware, calibration and the three measurement phases. [SPEC.md](SPEC.md) states what the lab must do, [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) orders the work, and [docs/VALIDATION.md](docs/VALIDATION.md) records what has been checked and what has not.
 
-The repository was created from the [benchseed](https://github.com/jasoneplumb/benchseed) template and still carries its ESP32 and Zephyr bench: firmware in `app/` and `bridge/`, five board profiles in `boards/`, and the smoke harness in `tools/`. The first experiment uses none of it. What it is for here is undecided ([#2](https://github.com/jasoneplumb/edge-efficiency-lab/issues/2)); until then it is kept as received.
+The repository was created from the [benchseed](https://github.com/jasoneplumb/benchseed) template. The template's ESP32 and Zephyr bench (firmware in `app/` and `bridge/`, five board profiles in `boards/`) is removed ([#2](https://github.com/jasoneplumb/edge-efficiency-lab/issues/2), D26) and remains in benchseed at `c57e56c`. Its smoke harness in `tools/` is kept as bench practice: it gates none of this lab's devices, and it is the pattern the lab's own tooling follows. Ports are resolved by USB descriptor and never by device name, a run ends in one machine-readable JSON verdict, and a gate proves it can fail before a pass is trusted. The license is Apache-2.0; [NOTICE](NOTICE) states what derives from benchseed.
 
 ## Run
 ```sh
 npx markdownlint-cli2   # documentation lint
-make -C tools test      # inherited smoke harness: self-test, then recorded board captures
+make -C tools test      # inherited smoke harness: self-test, then recorded ESP32 captures
 python3 targets/uno-q/tests/test_analysis.py   # the analyzer's 3 synthetic tests
 ```
 
@@ -45,5 +45,5 @@ The measurement is 100 Hz polling, so it supports energy over seconds, not sub-m
 - [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md): what is done, what is next, and the open decisions.
 - [targets/uno-q/PROCEDURE.md](targets/uno-q/PROCEDURE.md): the UNO Q experiment's build and test procedure, imported verbatim.
 - [docs/VALIDATION.md](docs/VALIDATION.md): dated record of what was checked, how, and what was not.
-- [docs/DECISIONS.md](docs/DECISIONS.md): append-only decisions. D1 to D23 are inherited from benchseed; D24 onward are this repository's.
+- [docs/DECISIONS.md](docs/DECISIONS.md): append-only decisions. D1 to D23 are inherited from benchseed and kept verbatim; some describe files removed in D26. D24 onward are this repository's.
 - [CHANGELOG.md](CHANGELOG.md).

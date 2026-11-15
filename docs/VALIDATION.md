@@ -35,7 +35,17 @@ Inception, and the import of the first experiment the same day (issue #1). This 
 - No type-checker is configured. The repository holds Python, C and shell with no static type check in CI.
 - Not covered: any firmware build, in CI or locally, for this repository.
 
-## Reproduce
+## Removing the inherited ESP32 bench (issue #2)
+
+`app/`, `bridge/` and `boards/` removed, 27 files; `tools/` kept (D26). Python 3 on macOS.
+
+- `make -C tools test` before the removal: **PASS**. After it, with no other change: **PASS**, the same six checks. The host tests read no board profile; each capture's expected board name is passed with `--board`.
+- `python3 tools/smoke.py` (bench mode, default profile) after the removal and before any edit: exit 2 with `{"error": "FileNotFoundError", ...}`. After the edit to `load_profile`: exit 2 with `{"error": "profile-not-found", ...}`. `make -C tools test` now asserts that refusal as a seventh check: **PASS**.
+- No existing check in `tools/Makefile` was changed or removed, and no file under `tools/testdata/` was touched.
+- `npx markdownlint-cli2`: **PASS**, 8 files, 0 issues. `python3 targets/uno-q/tests/test_analysis.py`: **PASS**, 3 tests.
+- References to the removed paths were searched for in the workflows, `.gitignore`, `.markdownlint-cli2.jsonc`, the review prompt and the documents. Those that remain are in `docs/DECISIONS.md` D1 to D25 (history, kept verbatim), in the docstrings and messages of `tools/smoke.py` and `tools/bench.py` (the harness as received, with a note at the top of each), and where this change names what it removed.
+- **NOT PERFORMED**: bench mode against a board. It has no profile to load here, and no ESP32 board was attached.
+- `c57e56c` resolves in `jasoneplumb/benchseed` to commit `c57e56c43fced584715f080984946edacf70586d` (GitHub API, 2026-11-15). It is the commit D24 records this repository as created from. Not checked: that its tree holds every removed file byte for byte.
 
 From the project root:
 

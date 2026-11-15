@@ -1,5 +1,5 @@
 # Host-side tests for the smoke harness. No board, no pyserial — CI runs
-# this on ubuntu (ci.yml `tools` job). The captures are verbatim board output
+# this on ubuntu (ci.yml `ci` job). The captures are verbatim board output
 # from the bench runs that validated the harness; if one needs reformatting
 # to read well, it needs a note saying so instead.
 #
@@ -8,6 +8,11 @@
 # line removed. It exists so the bridge assertion is proven able to FAIL —
 # valid target reports with a silent bridge must not pass (D12). A capture
 # that can only go green tests nothing.
+#
+# None of the capture tests reads a board profile: the expected board name is
+# passed with --board. The profiles (boards/) were removed in D26, so the last
+# test asserts what bench mode does without one — exit 2 and a structured
+# `profile-not-found`, not a traceback and not a generic exception name.
 
 test:
 	python3 smoke.py --selftest
@@ -16,5 +21,6 @@ test:
 	python3 smoke.py --capture testdata/cores3-boot-capture.txt --board m5stack_cores3
 	python3 smoke.py --capture testdata/s2-via-bridge-capture.txt --board adafruit_feather_esp32s2_tft --via-bridge
 	! python3 smoke.py --capture testdata/s2-bridge-silent-capture.txt --board adafruit_feather_esp32s2_tft --via-bridge
+	out=$$(python3 smoke.py --profile no-such-profile); test $$? -eq 2 && echo "$$out" | grep -q '"error": "profile-not-found"'
 
 .PHONY: test

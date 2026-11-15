@@ -16,9 +16,8 @@ docs/cases/
 *.key
 *.p8
 
-# Build output. The Zephyr build tree lives outside the repo (freestanding
-# app, built with -d outside the tree); these patterns are belt-and-braces
-# for anything that lands here anyway.
+# Build output. No firmware is built in this tree; these patterns are
+# belt-and-braces for anything a firmware build leaves here anyway.
 build/
 build-*/
 *.o

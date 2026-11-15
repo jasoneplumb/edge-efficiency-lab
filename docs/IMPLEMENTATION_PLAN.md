@@ -8,6 +8,7 @@ State as of 2026-11-15 (archive imported, no release). The work is ordered so th
 - **Specification.** `SPEC.md` drafted from the UNO Q Power Lab archive, revision 0.1.
 - **First reading of the archive.** Its three synthetic tests pass and its Python files parse (`docs/VALIDATION.md`). Two defects and the test gaps are filed as #3, #4 and #5.
 - **Import (#1).** The archive is in `targets/uno-q/`, byte for byte, with its README renamed to `PROCEDURE.md`. Its three synthetic tests run in the `ci` job. Nothing in it is fixed yet.
+- **Inherited bench (#2).** `app/`, `bridge/` and `boards/` are removed; `tools/` is kept as bench practice and its host tests still run in the `ci` job (D26). The license stays Apache-2.0.
 
 ## Next
 
@@ -30,4 +31,4 @@ In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
 
 ## Open decisions
 
-Listed in `SPEC.md`. Where the first experiment sits is settled: `targets/uno-q/`, one directory per device under test (D25). The one that still shapes the tree is what the inherited ESP32 bench is for (#2).
+Listed in `SPEC.md`. Where the first experiment sits is settled: `targets/uno-q/`, one directory per device under test (D25). What the inherited ESP32 bench is for is settled too: it is removed, and `tools/` is kept as bench practice (D26).

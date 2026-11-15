@@ -1,4 +1,10 @@
-benchseed
+edge-efficiency-lab
 Copyright 2026 Jason Edward Plumb
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Portions of this repository derive from benchseed
+(https://github.com/jasoneplumb/benchseed), Copyright 2026 Jason Edward
+Plumb, licensed under the Apache License, Version 2.0: the smoke harness in
+tools/, its recorded captures in tools/testdata/, and docs/DECISIONS.md
+D1 to D23.

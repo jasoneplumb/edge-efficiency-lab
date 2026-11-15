@@ -1,5 +1,9 @@
 """Serial-open discipline for ESP32 bench units, as a library.
 
+Kept in edge-efficiency-lab as bench practice (docs/DECISIONS.md D26). The
+per-family record this cites, boards/<profile>/FACTS.md, was removed with the
+board profiles and remains in benchseed at c57e56c.
+
 Every rule here was learned on benchloop's bench and is recorded per family
 in boards/<profile>/FACTS.md. The one that bites silently: pyserial asserts
 DTR at open(), which on USB-Serial-JTAG selects the ROM downloader — the

@@ -35,9 +35,5 @@
     "**/clones/**",
     // Untracked decision-loop state (see .gitignore)
     "**/docs/cases/**",
-    // Zephyr workspace: fetched, not authored here
-    "**/zephyr/**",
-    "**/modules/**",
-    "**/bootloader/**",
   ],
 }

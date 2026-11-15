@@ -22,6 +22,8 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 
 ### Fixed
 - `targets/uno-q/host/analyze.py`: a `parse_error` record is placed between the timed records written before and after it and counted only in windows that span overlaps. One corrupt line anywhere in a trace used to make `valid_energy` false for every window (#3)
+- `targets/uno-q/host/capture.py`: a lost recorder ends the capture at once with exit status 1, where it used to stop recording and wait for the operator's next line. Every capture now ends with a `capture_end` record naming the reason, so a trace without one is known to be truncated (SPEC REQ-016, D27). The first change to an imported file. Tested against a fake serial module and, by hand, pyserial 3.5 on a pseudo-terminal; not against a Pico (#4)
+- `targets/uno-q/tests/test_capture.py` runs in the `ci` job
 
 ### Changed
 - README and CLAUDE.md describe this repository, not the template it came from

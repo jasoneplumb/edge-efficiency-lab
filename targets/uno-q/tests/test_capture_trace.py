@@ -3,14 +3,17 @@
 REQ-005: every record received is written with a host timestamp, a line that
 is not a JSON object becomes a parse_error record, and an existing trace is
 never overwritten. No board and no pyserial: a stand-in `serial` module is
-installed before capture.py is loaded. What the recorder does when the port
-fails is issue #4's and is not tested here.
+installed before capture.py is loaded. How a capture ends, and what the
+recorder does when the port fails, is test_capture.py's (issue #4): here every
+capture ends by the operator's stdin closing, and `run_capture` checks the
+`capture_end` record that says so and hands back the records before it.
 """
 import contextlib
 import importlib.util
 import io
 import json
 import pathlib
+import signal
 import sys
 import tempfile
 import threading
@@ -76,15 +79,19 @@ class FakePort:
 
 
 class Operator:
-    """Stands in for stdin: says nothing, and closes once the port's data has been handled."""
+    """Stands in for stdin: says nothing, and closes once the port's data has been handled.
+
+    capture.py reads commands from `sys.stdin.buffer.raw`, so this is its own `buffer` and `raw`.
+    """
 
     def __init__(self, port):
         self.port = port
+        self.buffer = self.raw = self
 
-    def __iter__(self):
+    def readline(self):
         if not self.port.drained.wait(10):
             raise AssertionError('the reader never drained the fake port')
-        return iter(())
+        return b''
 
 
 def record(**fields):
@@ -96,19 +103,28 @@ class CaptureCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.out = pathlib.Path(tmp.name) / 'trace.ndjson'
+        # capture.main() installs its own SIGINT handler; give the test runner its own back.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
 
     def run_capture(self, chunks):
-        """Run capture.main() over the chunks. Returns (trace records, records echoed to the operator)."""
+        """Run capture.main() over the chunks. Returns (trace records, records echoed to the operator).
+
+        Both are returned without the final `capture_end` record, which is checked here.
+        """
         port = FakePort(chunks)
         echoed = io.StringIO()
         with mock.patch.object(fake_serial, 'Serial', port, create=True), \
                 mock.patch.object(sys, 'argv', ['capture.py', '--port', 'fake', '--out', str(self.out)]), \
                 mock.patch.object(sys, 'stdin', Operator(port)), \
                 contextlib.redirect_stdout(echoed), contextlib.redirect_stderr(io.StringIO()):
-            capture.main()
+            status = capture.main()
         self.assertEqual(port.chunks, [])
         trace = [json.loads(line) for line in self.out.read_text().splitlines()]
-        return trace, [json.loads(line) for line in echoed.getvalue().splitlines()]
+        echoed = [json.loads(line) for line in echoed.getvalue().splitlines()]
+        end = trace.pop()
+        self.assertEqual((end['type'], end['reason'], end['detail'], status), ('capture_end', 'stdin_closed', None, 0))
+        self.assertEqual(echoed.pop(), end)
+        return trace, echoed
 
 
 class TraceRecords(CaptureCase):

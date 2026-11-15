@@ -46,7 +46,8 @@ None of the three needs a board or pyserial. The third runs every
 recorder's trace writing against a fake serial port, and `target/suspend.py`
 against a fake `/sys/power` and a fake clock. `host/capture.py` itself needs
 pyserial (`targets/uno-q/host/requirements.txt`) and a recorder; CI runs it
-only against the stand-in `serial` module the test installs.
+only against stand-in `serial` modules: the one `test_capture_trace.py`
+installs, and `tests/fake_serial/`, which fails on request (issue #4).
 
 **CI builds no firmware and touches no board.** A green run means the
 markdown is clean, the harness's host tests pass and the UNO Q scripts pass

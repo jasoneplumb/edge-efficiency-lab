@@ -1,0 +1,151 @@
+"""host/capture.py against a fake serial port (issue #4).
+
+capture.py runs as a child process, as the operator runs it, with its stdin
+held open and silent: the operator is watching the other terminal. The
+`serial` it imports is tests/fake_serial/serial.py, not pyserial, so these
+tests need no board and no pyserial, and they say nothing about what
+pyserial raises when a real port is lost.
+"""
+import json
+import os
+import pathlib
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+CAPTURE = HERE.parent / 'host' / 'capture.py'
+# Long enough for a slow CI runner, short against a hang, which never ends.
+DEADLINE_S = 20
+
+
+class Capture:
+    """One run of capture.py. `stdin` stays open until `finish`."""
+
+    def __init__(self, mode):
+        self.dir = tempfile.TemporaryDirectory()
+        self.trace = pathlib.Path(self.dir.name) / 'trace.ndjson'
+        env = dict(os.environ, FAKE_SERIAL_MODE=mode, PYTHONPATH=str(HERE / 'fake_serial'))
+        self.proc = subprocess.Popen(
+            [sys.executable, str(CAPTURE), '--port', 'fake', '--out', str(self.trace)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        self.seen = []
+
+    def send(self, text):
+        self.proc.stdin.write(text.encode())
+        self.proc.stdin.flush()
+
+    def shown(self, record_type):
+        """Block until capture.py prints a record of this type, and return it.
+
+        If it never does, the watchdog kills the child, stdout ends, and the
+        missing record fails the test.
+        """
+        watchdog = threading.Timer(DEADLINE_S, self.proc.kill)
+        watchdog.start()
+        try:
+            for line in self.proc.stdout:
+                self.seen.append(json.loads(line))
+                if self.seen[-1].get('type') == record_type:
+                    return self.seen[-1]
+            raise AssertionError('capture.py never printed a %r record' % record_type)
+        finally:
+            watchdog.cancel()
+
+    def finish(self, close_stdin=False):
+        """Wait for exit without closing stdin, unless the test asks for that.
+
+        Returns (exit code or None if it had to be killed, trace records,
+        stdout records, stderr).
+        """
+        if close_stdin:
+            self.proc.stdin.close()
+        try:
+            code = self.proc.wait(timeout=DEADLINE_S)
+        except subprocess.TimeoutExpired:
+            code = None
+            self.proc.kill()
+            self.proc.wait()
+        out, err = self.proc.stdout.read(), self.proc.stderr.read()
+        for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+            stream.close()
+        records = [json.loads(l) for l in self.trace.read_text().splitlines()]
+        self.dir.cleanup()
+        return code, records, self.seen + [json.loads(l) for l in out.splitlines()], err.decode()
+
+
+class LostRecorder(unittest.TestCase):
+    def assert_ended(self, mode, reason, text=None):
+        capture = Capture(mode)
+        if text:
+            capture.send(text)
+        code, records, shown, err = capture.finish()
+        self.assertIsNotNone(code, 'capture.py was still waiting for input after %d s' % DEADLINE_S)
+        self.assertEqual(code, 1, err)
+        last = records[-1]
+        self.assertEqual((last['type'], last['reason']), ('capture_end', reason))
+        self.assertIn('fake: ', last['detail'])
+        self.assertIsInstance(last['host_monotonic_ns'], int)
+        self.assertEqual([r['type'] for r in records].count('capture_end'), 1)
+        self.assertEqual(shown[-1], last, 'the operator is shown the same record')
+        self.assertNotIn('Traceback', err)
+        self.assertNotIn('Fatal Python error', err)
+        return records
+
+    def test_serial_failure_ends_the_capture_without_operator_input(self):
+        records = self.assert_ended('drop', 'recorder_lost')
+        self.assertEqual(records[0]['type'], 'start', 'what arrived before the loss is kept')
+
+    def test_reader_dying_for_another_reason_ends_the_capture(self):
+        self.assert_ended('crash', 'internal_error')
+
+    def test_failed_command_write_ends_the_capture(self):
+        self.assert_ended('writefail', 'recorder_lost', 'MARK a\n')
+
+
+class OperatorEnds(unittest.TestCase):
+    def assert_clean(self, reason, text=None, interrupt=0, **how):
+        # The mark is awaited before the capture is ended: capture.py stops
+        # reading the port as soon as it is told to end, and does not drain it.
+        capture = Capture('ok')
+        capture.send('MARK a\n')
+        capture.shown('mark')
+        if text:
+            capture.send(text)
+        for _ in range(interrupt):
+            capture.proc.send_signal(signal.SIGINT)
+            time.sleep(.05)
+        code, records, shown, err = capture.finish(**how)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([r['type'] for r in records], ['start', 'mark', 'capture_end'])
+        self.assertEqual(records[1]['name'], 'a')
+        self.assertEqual(records[-1]['reason'], reason)
+        self.assertIsNone(records[-1]['detail'])
+        self.assertEqual(shown, records)
+        # A daemon thread is still blocked on stdin when the interpreter exits.
+        self.assertNotIn('Traceback', err)
+        self.assertNotIn('Fatal Python error', err)
+
+    def test_quit(self):
+        self.assert_clean('quit', text='quit\n')
+
+    def test_stdin_closed(self):
+        self.assert_clean('stdin_closed', close_stdin=True)
+
+
+    @unittest.skipIf(os.name == 'nt', 'SIGINT cannot be sent to a child process this way on Windows')
+    def test_interrupt(self):
+        self.assert_clean('interrupted', interrupt=1)
+
+    @unittest.skipIf(os.name == 'nt', 'SIGINT cannot be sent to a child process this way on Windows')
+    def test_repeated_interrupt_still_writes_the_last_record(self):
+        # An operator's second and third Ctrl-C arrive while the capture is ending.
+        self.assert_clean('interrupted', interrupt=3)
+
+
+if __name__ == '__main__':
+    unittest.main()

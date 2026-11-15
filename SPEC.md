@@ -10,6 +10,7 @@ REQ-002 Stamp every sample, observed GPIO edge and operator mark with one clock,
 REQ-003 Emit the record stream as NDJSON, one record per line, of the types listed under Contracts.
 REQ-004 Give each sample a sequence number, the raw register codes, a saturation flag, and cumulative counts of missed samples and acquisition errors.
 REQ-005 The host recorder writes every record it receives, adds a host monotonic timestamp, turns an unparseable line into a `parse_error` record, and refuses to overwrite an existing trace.
+REQ-016 The host recorder ends every capture with one `capture_end` record that names the reason, as the last line of the trace and on stdout. When the recorder's serial port fails, or the host recorder fails internally, it ends at once without waiting for operator input and exits non-zero. A trace with no `capture_end` record is truncated.
 REQ-006 The analyzer integrates energy over a window bounded by two named marks. Each mark must occur exactly once in the trace; otherwise the analysis is refused.
 REQ-007 The analyzer integrates only between consecutive valid samples, by the trapezoidal rule, and reports the energy it covered. It never estimates energy across missing samples.
 REQ-008 A window's energy is valid only if at least 98% of its duration is covered, no sequence gap falls inside it, no sample in it is saturated, and no error record lies in it. A record with `t_us` lies at that time. A `parse_error` has none: it lies somewhere between the timed records written before and after it in the trace, and counts against every window that span overlaps.
@@ -22,7 +23,8 @@ REQ-014 Every recorded run names the board revision, RAM variant, image, kernel,
 REQ-015 The device under test is not modified: no PCB changes and no PMIC register writes.
 
 ## Contracts
-Records: `start` (configuration and input levels), `sample`, `event` (name, level), `mark` (name), `acq_error`, `command_error`, and the host's `parse_error`. All but `parse_error` carry `t_us`, microseconds on the recorder's clock.
+Records: `start` (configuration and input levels), `sample`, `event` (name, level), `mark` (name), `acq_error`, `command_error`, and the host's `parse_error` and `capture_end`. All but the host's two carry `t_us`, microseconds on the recorder's clock.
+`capture_end`: `reason` is `quit`, `stdin_closed` or `interrupted` (the operator ended the capture; exit status 0), or `recorder_lost` (a serial read or write failed) or `internal_error` (anything else; both exit status 1). `detail` is the exception's type and message for the last two and null otherwise.
 Commands, one per line: `MARK <label>`; `ARM_PICO <ms>` with 1000 to 120000 ms, which schedules one wake pulse from the recorder; `ARM_MCU`, which arms the microcontroller's own timer. An arm command is refused while another is pending.
 Sample values: volts, amperes and watts, where current is (shunt voltage minus offset) divided by shunt resistance, times gain, and power is the load-side voltage times that current. Offset and gain come from calibration and are reported in the `start` record.
 Target script: one JSON object before and one after the suspend, on stdout.

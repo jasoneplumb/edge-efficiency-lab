@@ -627,3 +627,46 @@ in this tree, and they are not annotated one by one; D24's "what did not change"
 
 **License.** Apache-2.0 is kept. `LICENSE` is unchanged. `NOTICE` now names
 edge-efficiency-lab and states that portions derive from benchseed.
+
+## D27 — every capture ends with a `capture_end` record, and a trace without one is truncated (2026-11-15)
+
+Issue #4. The imported `host/capture.py` handled a serial failure in its
+reader thread by setting a flag the main thread tested only after the
+operator's next line. Recording had ended and the program sat at its prompt.
+The trace it left was indistinguishable from one the operator had ended.
+
+**Decided.** The host recorder writes one final record, `capture_end`, on
+every ending it can observe, and not only on failure. `reason` is `quit`,
+`stdin_closed` or `interrupted` when the operator ended the capture (exit
+status 0), `recorder_lost` when a serial read or write raised pyserial's
+`SerialException`, and `internal_error` when either thread died of anything
+else (both exit status 1). `detail` carries the exception's type and message.
+The record is also the last line on stdout, so the failure is structured and
+not a line of prose on stderr.
+
+**Why on every ending.** A record written only on failure cannot mark the
+endings the program does not survive: a kill, a power loss, a closed
+terminal. With a record on every ending the rule is one-sided and safe: a
+trace that does not end with `capture_end` was cut short, whatever cut it.
+
+**How.** The main thread waits on the stop event and no longer on stdin.
+Commands are read by a second daemon thread, unbuffered, because a daemon
+thread blocked in a buffered read holds a lock the interpreter needs at exit.
+Both threads run inside one wrapper that turns any exception into the reason.
+The first reason given is the one recorded. Ctrl-C is taken by a signal
+handler that records `interrupted`, so a second one during the ending cannot
+raise past the write of the last record. The handler appends to a list and
+does not set the event, which a handler cannot do safely while the main
+thread waits on it. The trace is written under a lock, and the reader writes
+nothing after `capture_end`, so the record is last even if a blocked read
+outlives the two-second join.
+
+**Not decided here.** `host/analyze.py` does not read the record (#22). On a
+clean ending the port is not drained, so a record sent just before `quit`
+can be lost (#23). Neither is new behaviour, and both are outside issue #4.
+
+**Evidence and its limit.** A fake serial module in CI, and pyserial 3.5 on a
+pseudo-terminal by hand (`docs/VALIDATION.md`). No Pico has been unplugged.
+
+This is the first change to an imported file. It reads as a diff against the
+import, as D25 requires; the file's dense style is kept.

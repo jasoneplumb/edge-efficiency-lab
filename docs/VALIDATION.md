@@ -24,7 +24,7 @@ Inception, and the import of the first experiment the same day (issue #1). This 
 - `firmware/pico2/main.py`: **NOT RUN** on a Pico 2.
 - Register constants: the procedure's `ADC_CONFIG = 0x3B40` and the firmware's `(3 << 12) | (5 << 9) | (5 << 6)` are the same number. Both are checked against the INA228 datasheet below (issue #6).
 - Defect, reproduced again from the tree: one `parse_error` record anywhere in a trace makes `valid_energy` false for every window. 301 clean synthetic samples, window 1 s to 2 s, gave `valid_energy = True`, `error_records = 0`; the same samples plus one such record gave `valid_energy = False`, `error_records = 1` (issue #3). Not fixed here; fixed later the same day, under "The analyzer's placement of parse errors" below.
-- Defect, found by reading and **not reproduced**: after a serial failure the recorder stops writing but keeps waiting for operator input (issue #4). Not fixed here.
+- Defect, found by reading and **not reproduced**: after a serial failure the recorder stops writing but keeps waiting for operator input (issue #4). Not fixed here. (Reproduced and fixed later the same day; see "The recorder's lost serial port" below.)
 - The wiring CSV against the SVG and the procedure, and the facts the procedure cites about the UNO Q, the INA228, the Linux device tree and the Arduino tooling: read and recorded under "Cited facts against their sources" below (issue #6). The SVG and CSV are still as received.
 - The procedure's eight external links: all returned HTTP 200 on 2026-11-15. Six were read; the two that were only fetched are named below.
 
@@ -255,6 +255,21 @@ Not covered, and found by reading:
 - **NOT PERFORMED**: any run against a recorded trace. `host/capture.py` was not run.
 - `npx markdownlint-cli2` and `make -C tools test`: **PASS**.
 - The fix adds `errors(records, start, end)` to `host/analyze.py` and replaces the one line in `report` that counted error records. Nothing else in the file is changed.
+
+## The recorder's lost serial port (issue #4)
+
+`targets/uno-q/host/capture.py` changed; the first change to an imported file. Python 3.15.2 on macOS. No Pico 2 and no UNO Q was attached at any point.
+
+- **Reproduced before the fix.** `targets/uno-q/tests/test_capture.py` runs `capture.py` as a child process with its stdin held open and silent, against `tests/fake_serial/serial.py`, a stand-in for pyserial whose reads fail on request. Against the imported file: after a read raised `SerialException`, and likewise after a read raised `RuntimeError`, the process was still running 20 s later and was killed. 5 tests: 4 failures and 1 error.
+- **After the fix**: **PASS**, 7 tests, 15 consecutive runs. A failed read, a read that raises something that is not a serial error, and a failed command write each end the capture with exit status 1 and one final `capture_end` record, in the trace and on stdout. `quit`, a closed stdin and SIGINT each end it with exit status 0 and a `capture_end` record naming which.
+- **Found in review of the fix, reproduced, fixed.** The first version caught `KeyboardInterrupt` only while waiting. Three SIGINTs 50 ms apart killed it during its own ending (exit by signal 2, no `capture_end`): 1 failure in 7 tests. SIGINT is now handled by a signal handler that records the reason, and no `KeyboardInterrupt` is raised; the same test passes.
+- **Real pyserial, by hand, not in CI.** pyserial 3.5 in a scratch virtual environment, with a pseudo-terminal as the port. One `start` line was written to the pseudo-terminal, then both of the test's descriptors on it were closed. The imported `capture.py` printed pyserial's error and was still running 15 s later. The changed one exited with status 1 within 0.02 s, with stdin a pipe and with stdin a second pseudo-terminal; its trace ended with `"reason": "recorder_lost"` and `"detail": "SerialException: device reports readiness to read but returned no data (device disconnected or multiple access on port?)"`.
+- **Found in the second review, fixed, NOT TESTED.** The reader thread is joined for at most 2 s. One still blocked in a read after that could have written a record after `capture_end`. The trace is now written under a lock, and the reader writes nothing once `capture_end` is in. No test makes a read outlast the join and then deliver data in the instant before the process exits; the gate is checked by reading only. A reader that outlives the join is not reported in the record.
+- **With the tests of issues #5 and #3, merged meanwhile.** `python3 -m unittest discover -s targets/uno-q/tests` runs 95 tests in six files: **PASS** on Python 3.15.2, 3.14.8, 3.12.14, 3.11.15 and 3.9.6 on macOS. `tests/test_capture_trace.py` calls `capture.main()` in-process and had to follow the change: its stand-in stdin now offers `buffer.raw.readline`, and its helper checks the final `capture_end` record (`stdin_closed`, status 0) and hands back the records before it. None of its 12 assertions about REQ-005 changed.
+- **NOT PERFORMED**: unplugging a Pico 2. What pyserial raises when a USB CDC device disappears, on any operating system, is a **candidate** here: a closed pseudo-terminal is not a pulled cable. An exception that is not a `SerialException` would be recorded as `internal_error`, not `recorder_lost`; either way the capture ends and exits 1.
+- **NOT PERFORMED**: any run on Linux or Windows outside CI's Linux runner, which runs the fake-port tests only. On Windows the SIGINT test is skipped, and reading commands from a console there is untested.
+- **Seen and not changed**: on `quit` or a closed stdin, `capture.py` stops reading the port at once and does not drain it. A record the recorder sent just before is lost; the tests wait for the `mark` to be shown before ending the capture for that reason (#23).
+- **Not changed**: `host/analyze.py` does not read `capture_end`. It neither refuses a trace that lacks one nor a trace whose capture ended in failure (#22).
 
 From the project root:
 

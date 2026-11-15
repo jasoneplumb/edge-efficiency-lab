@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Integrate user-selected, explicitly marked windows. Never bridge lost samples."""
+import argparse,json,statistics,math
+
+def report(records,start,end):
+    if end<=start: raise ValueError('nonpositive window')
+    samples=[r for r in records if r.get('type')=='sample' and start<=r['t_us']<=end]
+    if len(samples)<2: raise ValueError('not enough samples')
+    energy=covered=0.; gaps=0
+    for a,b in zip(samples,samples[1:]):
+        dt=(b['t_us']-a['t_us'])/1e6
+        if b['seq']!=a['seq']+1 or not 0<dt<=.025 or a.get('saturated') or b.get('saturated'):
+            gaps+=1; continue
+        energy+=(a['p']+b['p'])*.5*dt; covered+=dt
+    events=[r for r in records if r.get('type')=='event' and start<=r['t_us']<=end]
+    hb=[r['t_us'] for r in events if r.get('name')=='heartbeat']
+    wake=[r['t_us'] for r in events if r.get('name')=='wake' and r.get('level')==1]
+    boots=[r['t_us'] for r in events if r.get('name')=='boot' and r.get('level')==1]
+    duration=(end-start)/1e6
+    bad=sum(r.get('type') in ('acq_error','parse_error','start') for r in records if start<=r.get('t_us',start)<=end)
+    valid=covered/duration>=.98 and gaps==0 and bad==0 and not any(r.get('saturated') for r in samples)
+    return {'duration_s':duration,'covered_s':covered,'coverage_fraction':covered/duration,
+            'samples':len(samples),'gap_intervals':gaps,'error_records':bad,'valid_energy':valid,
+            'energy_j_covered_only':energy,'mean_w_covered':energy/covered if covered else None,
+            'median_w':statistics.median(r['p'] for r in samples),
+            'min_v':min(r['v'] for r in samples),'max_i':max(r['i'] for r in samples),
+            'heartbeat_edges':len(hb),'max_heartbeat_gap_s':max((b-a for a,b in zip([start]+hb,hb+[end])),default=0)/1e6,
+            'boot_rising_edges':len(boots),'wake_rising_edges':len(wake),
+            'wake_to_end_s':(end-wake[0])/1e6 if len(wake)==1 else None}
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('trace');p.add_argument('--start',required=True);p.add_argument('--end',required=True);a=p.parse_args()
+    with open(a.trace) as f: records=[json.loads(l) for l in f if l.strip()]
+    def mark(name):
+        matches=[r['t_us'] for r in records if r.get('type')=='mark' and r.get('name')==name]
+        if len(matches)!=1: raise ValueError('Expected exactly one marker: '+name)
+        return matches[0]
+    print(json.dumps(report(records,mark(a.start),mark(a.end)),indent=2))
+if __name__=='__main__':main()

@@ -1,0 +1,19 @@
+From,To,Notes
+5V supply positive,INA228 IN+ power terminal,Rated 3 A or more; no breadboard
+INA228 IN- power terminal,UNO Q JANALOG 5V,10 mOhm shunt upstream; verify VBUS sense at load
+Supply negative,UNO Q GND,Rated return wire; common ground
+Pico 2 3V3 OUT (physical 36),INA228 VCC,3.3 V logic; confirm module configuration
+Pico 2 GND (physical 38 or 3),INA228 GND and UNO GND,Common reference; no target power through Pico
+Pico 2 GP4 (physical 6),INA228 SDA,3.3 V pullup only
+Pico 2 GP5 (physical 7),INA228 SCL,3.3 V pullup only
+Pico 2 GP14 (physical 19),Q2 gate,100k gate pulldown
+Q2 drain,UNO Q D4,Active-low arm; STM32 internal pullup
+Q2 source,Common GND,
+Pico 2 GP15 (physical 20),Selector A,External wake mode
+UNO Q D2,Selector B,MCU wake mode
+Selector COM,Q1 gate,100k gate pulldown; never join A and B
+Q1 drain,UNO Q JCTL VOL_DOWN GPIO36,1.8 V input; verify pin orientation
+Q1 source,Common GND,
+UNO Q D3,4.7k series then Pico GP16 (physical 21),100k pulldown at GP16
+Selector COM,4.7k series then Pico GP17 (physical 22),100k pulldown at GP17
+UNO Q D5,4.7k series then Pico GP18 (physical 24),100k pulldown at GP18

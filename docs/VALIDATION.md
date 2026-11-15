@@ -22,7 +22,7 @@ Inception. This records what was checked when the repository was created, how, a
 
 ## This repository
 
-- `npx markdownlint-cli2` and `make -C tools test`: **PASS** locally before the inception commit. The second runs the smoke harness inherited from benchseed against recorded ESP32 captures. It says nothing about the power lab.
+- `npx markdownlint-cli2` and `make -C tools test`: **PASS** locally before the inception commit. The second runs the smoke harness inherited from benchseed against recorded ESP32 captures. It says nothing about this lab's measurements.
 - No type-checker is configured. The repository holds Python, C and shell with no static type check in CI.
 - Not covered: any firmware build, in CI or locally, for this repository.
 

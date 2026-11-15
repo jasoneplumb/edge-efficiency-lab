@@ -1,4 +1,4 @@
-# SPEC: Edge Power Lab (draft)
+# SPEC: Edge Efficiency Lab (draft)
 Draft of 2026-11-15, derived from the UNO Q Power Lab archive, revision 0.1 (2026-11-14). Nothing here is implemented in this repository until the archive is imported (issue #1), and nothing has been verified on hardware. Requirements describe what the lab must do; `docs/VALIDATION.md` records what has been shown.
 
 ## Objective

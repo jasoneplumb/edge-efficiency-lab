@@ -4,7 +4,7 @@ All notable changes to this project are recorded here.
 
 ## [Unreleased]
 
-Inception, 2026-11-15. The repository is created from the benchseed template and re-identified as the Edge Power Lab. No release has been made, and nothing has been measured.
+Inception, 2026-11-15. The repository is created from the benchseed template and re-identified as the Edge Efficiency Lab (created as `edge-power-lab` and renamed the same day). No release has been made, and nothing has been measured.
 
 ### Added
 - `SPEC.md`: draft requirements, contracts, invariants and acceptance criteria, derived from the UNO Q Power Lab archive, revision 0.1

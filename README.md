@@ -1,12 +1,12 @@
-# Edge Power Lab
+# Edge Efficiency Lab
 Whole-board DC energy and wake behavior of edge devices, measured by an instrument that is separate from the device under test. The first target is the Arduino UNO Q.
 
 ## Status
 Inception, 2026-11-15. Nothing has been measured, and no hardware has been built.
 
-The first experiment asks whether the UNO Q's STM32U585 keeps running while its Qualcomm QRB2210 is in deep suspend, whether the STM32 can wake Linux through a GPIO, and what the board draws in each state. It exists as an archive, UNO Q Power Lab revision 0.1 (2026-11-14), which is not in this repository yet ([#1](https://github.com/jasoneplumb/edge-power-lab/issues/1)). [SPEC.md](SPEC.md) states what the lab must do, [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) orders the work, and [docs/VALIDATION.md](docs/VALIDATION.md) records what has been checked and what has not.
+The first experiment asks whether the UNO Q's STM32U585 keeps running while its Qualcomm QRB2210 is in deep suspend, whether the STM32 can wake Linux through a GPIO, and what the board draws in each state. It exists as an archive, UNO Q Power Lab revision 0.1 (2026-11-14), which is not in this repository yet ([#1](https://github.com/jasoneplumb/edge-efficiency-lab/issues/1)). [SPEC.md](SPEC.md) states what the lab must do, [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) orders the work, and [docs/VALIDATION.md](docs/VALIDATION.md) records what has been checked and what has not.
 
-The repository was created from the [benchseed](https://github.com/jasoneplumb/benchseed) template and still carries its ESP32 and Zephyr bench: firmware in `app/` and `bridge/`, five board profiles in `boards/`, and the smoke harness in `tools/`. The first experiment uses none of it. What it is for here is undecided ([#2](https://github.com/jasoneplumb/edge-power-lab/issues/2)); until then it is kept as received.
+The repository was created from the [benchseed](https://github.com/jasoneplumb/benchseed) template and still carries its ESP32 and Zephyr bench: firmware in `app/` and `bridge/`, five board profiles in `boards/`, and the smoke harness in `tools/`. The first experiment uses none of it. What it is for here is undecided ([#2](https://github.com/jasoneplumb/edge-efficiency-lab/issues/2)); until then it is kept as received.
 
 ## Run
 ```sh
@@ -23,9 +23,9 @@ The wake pulse reaches Linux through the UNO Q's VOL_DOWN input on the JCTL conn
 
 | Phase | Question | Issue |
 | --- | --- | --- |
-| 1 | What does the board draw idle and suspended, and does an external pulse wake it? | [#11](https://github.com/jasoneplumb/edge-power-lab/issues/11) |
-| 2 | Does the STM32 keep running through the suspend, and can it wake Linux itself? | [#12](https://github.com/jasoneplumb/edge-power-lab/issues/12) |
-| 3 | How often does it work, over 10 and then 100 cycles, and what do the controls show? | [#13](https://github.com/jasoneplumb/edge-power-lab/issues/13) |
+| 1 | What does the board draw idle and suspended, and does an external pulse wake it? | [#11](https://github.com/jasoneplumb/edge-efficiency-lab/issues/11) |
+| 2 | Does the STM32 keep running through the suspend, and can it wake Linux itself? | [#12](https://github.com/jasoneplumb/edge-efficiency-lab/issues/12) |
+| 3 | How often does it work, over 10 and then 100 cycles, and what do the controls show? | [#13](https://github.com/jasoneplumb/edge-efficiency-lab/issues/13) |
 
 ## What a result means here
 - A number is measured on this bench or it is labelled a candidate. Datasheet values, upstream device trees and the archive's own defaults are candidates.
@@ -35,7 +35,7 @@ The wake pulse reaches Linux through the UNO Q's VOL_DOWN input on the JCTL conn
 - A negative result is a result.
 
 ## Limitations
-The measurement is 100 Hz polling, so it supports energy over seconds, not sub-millisecond transients or true peak current. Trials are started by an operator; unattended cycling waits on a proven recovery path ([#14](https://github.com/jasoneplumb/edge-power-lab/issues/14)). The UNO Q is not modified, and no PMIC register is written.
+The measurement is 100 Hz polling, so it supports energy over seconds, not sub-millisecond transients or true peak current. Trials are started by an operator; unattended cycling waits on a proven recovery path ([#14](https://github.com/jasoneplumb/edge-efficiency-lab/issues/14)). The UNO Q is not modified, and no PMIC register is written.
 
 ## Documents
 - [SPEC.md](SPEC.md): requirements, contracts, invariants and acceptance criteria.

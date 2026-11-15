@@ -1,4 +1,4 @@
-# edge-power-lab — Project Instructions
+# edge-efficiency-lab — Project Instructions
 
 Private repository: whole-board DC energy and wake behaviour of edge devices,
 measured by an instrument separate from the device under test. First target:

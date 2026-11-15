@@ -14,7 +14,7 @@ concurrency:
 # What a green run means: the markdown is clean, and the inherited smoke
 # harness passes its host tests, including the self-test that proves it can
 # fail. Nothing here builds firmware, touches a board, or measures power
-# (docs/VALIDATION.md). The power lab's own synthetic tests join this job when
+# (docs/VALIDATION.md). The lab's own synthetic tests join this job when
 # the archive is imported (issue #1).
 jobs:
   ci:

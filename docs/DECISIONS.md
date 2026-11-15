@@ -524,10 +524,11 @@ The gate's refusal was the right shape throughout: it named the missing
 descriptor, listed what *was* attached, and exited non-zero rather than hanging
 on a port that would never appear. Structured failure earned its keep.
 
-## D24 — edge-power-lab is created from benchseed and keeps its bench as received (2026-11-15)
+## D24 — edge-efficiency-lab is created from benchseed and keeps its bench as received (2026-11-15)
 
 This repository was created with `gh repo create edge-power-lab --template
-jasoneplumb/benchseed --private` from benchseed `c57e56c`. D1 to D23 above are
+jasoneplumb/benchseed --private` from benchseed `c57e56c`, and renamed to
+`edge-efficiency-lab` the same day. D1 to D23 above are
 benchseed's and are kept verbatim, because the board profiles cite them by
 number.
 

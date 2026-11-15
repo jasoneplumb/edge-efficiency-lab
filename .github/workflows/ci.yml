@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - mainline
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# What a green run means, stated plainly: the markdown is clean and the smoke
+# harness's comparator passes its host tests (including the self-test that
+# proves it can fail). Nothing here compiles the firmware — that needs the
+# pinned Zephyr SDK 0.17.4 provisioned and cached on a hosted runner, which
+# is deferred work (docs/DECISIONS.md D6) — and nothing touches hardware. The
+# cross-build and the bench run of tools/smoke.py are local gates run by an
+# operator with the bench (see CLAUDE.md).
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Markdown lint
+        run: npx --yes markdownlint-cli2
+
+  # The harness decides whether a bench run passes, so its parsing and its
+  # comparator are the parts that must not be trusted on inspection. Runs
+  # against a verbatim board capture; needs no board itself.
+  tools:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Smoke harness host tests
+        run: make -C tools test

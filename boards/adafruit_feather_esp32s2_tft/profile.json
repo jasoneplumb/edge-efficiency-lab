@@ -1,0 +1,11 @@
+{
+  "board": "adafruit_feather_esp32s2_tft",
+  "status": "proven",
+  "flash_port": {"vid": "303a", "pid": "0002"},
+  "unit_identity": "esptool-mac",
+  "console_via_bridge": "esp32c3_devkitm",
+  "unattended_flash": false,
+  "flash": [
+    ["west", "flash", "-d", "{build_dir}", "--esp-device", "{port}"]
+  ]
+}

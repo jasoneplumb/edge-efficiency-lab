@@ -1,0 +1,38 @@
+# OS
+.DS_Store
+
+# Decision-loop state. qsitu and intent run in this repo from inception, and
+# their artifacts are deliberately untracked (benchseed inverts benchloop's
+# choice to publish .qsitu/). The committed record of what the loop concluded
+# is docs/DECISIONS.md; these files are the working state behind it.
+.qsitu/
+.intent/
+intent.config.yaml
+docs/cases/
+
+# Secrets
+.env
+.env.*
+*.key
+*.p8
+
+# Build output. The Zephyr build tree lives outside the repo (freestanding
+# app, built with -d outside the tree); these patterns are belt-and-braces
+# for anything that lands here anyway.
+build/
+build-*/
+*.o
+*.out
+*.elf
+*.bin
+*.hex
+*.map
+
+# Python bytecode from host-side bench tools
+__pycache__/
+*.py[cod]
+
+# Clone/agent working dirs
+clones/
+logs/
+.claude/worktrees/

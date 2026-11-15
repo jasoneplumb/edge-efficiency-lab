@@ -1,0 +1,43 @@
+// Configuration for markdownlint-cli2. Adapted from benchloop, which adapted
+// it from infobento.com.
+{
+  "config": {
+    "default": true,
+    // Line length is too strict for tables and code blocks
+    "MD013": false,
+    "MD033": {
+      "allowed_elements": ["br", "details", "summary"],
+    },
+    // Don't require files to start with a heading
+    "MD041": false,
+    // Duplicate headings are normal in changelogs
+    "MD024": {
+      "siblings_only": true,
+    },
+    // Bare URLs are common in documentation
+    "MD034": false,
+    "MD032": false,
+    "MD022": false,
+    "MD012": false,
+    // Emphasis-as-heading: the tagline convention uses it deliberately
+    "MD036": false,
+    "MD040": false,
+    "MD001": false,
+    "MD029": false,
+    "MD031": false,
+    "MD058": false,
+    "MD060": false,
+  },
+  "globs": ["**/*.md"],
+  "ignores": [
+    "**/node_modules/**",
+    "**/.git/**",
+    "**/clones/**",
+    // Untracked decision-loop state (see .gitignore)
+    "**/docs/cases/**",
+    // Zephyr workspace: fetched, not authored here
+    "**/zephyr/**",
+    "**/modules/**",
+    "**/bootloader/**",
+  ],
+}

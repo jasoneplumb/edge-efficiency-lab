@@ -1,0 +1,25 @@
+/*
+ * ESP32-C3 DevKitM: console over the on-die USB-Serial-JTAG.
+ *
+ * The stock board devicetree chooses uart0. On the bench unit that reaches no
+ * host — the OLED variant has no USB-UART bridge; only the on-die
+ * USB-Serial-JTAG enumerates (303A:1001). With the stock choice the firmware
+ * boots and prints into unconnected pins. Measured on benchloop's bench,
+ * 2026-08-06; see boards/esp32c3_devkitm/FACTS.md.
+ *
+ * benchseed folds the chosen-console policy and the hardware fact into this
+ * one overlay, a deliberate simplification of benchloop's overlay/app-policy
+ * split (docs/DECISIONS.md D7). Peripheral facts for a real project (I2C
+ * pins, display geometry) are recorded in the board profile once measured,
+ * then here.
+ */
+
+/ {
+	chosen {
+		zephyr,console = &usb_serial;
+	};
+};
+
+&usb_serial {
+	status = "okay";
+};

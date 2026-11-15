@@ -1,0 +1,525 @@
+# Decisions
+
+Append-only log, one entry per decision, newest last. This file is the
+committed record of what the untracked decision loop (qsitu + intent, see
+`.gitignore`) concludes. Do not rewrite past entries; supersede them with new
+ones.
+
+## D1 — benchseed exists, and what it claims (2026-08-10)
+
+A private GitHub template repo distilled from benchloop. Claim: bench
+knowledge captured once as board profiles gets a new ESP32 project from
+`gh repo create --template` to firmware on the board in one sitting. The
+claim is verified intrinsically by the first follow-on project — which is why
+this repo carries none of benchloop's evidence apparatus (see D6).
+
+## D2 — the bench and toolchain are pinned (2026-08-10)
+
+Intel Mac x86_64 forces Zephyr v4.3.1 + SDK 0.17.4 (the last macOS x86_64
+SDK), Python 3.11 venv, esptool 5.3.1. Pins are facts of the bench, not
+preferences; bumping any of them is a decision that belongs in this file.
+
+## D3 — multi-board support is board profiles in one template (2026-08-10)
+
+`boards/<profile>/` = `FACTS.md` (measured, not assumed) + `RECIPE.md`
+(flash + console). Overlays and board Kconfig live in `app/boards/` where
+Zephyr auto-applies them. Rejected: C3-only-for-now (defers the cost onto the
+first S2 follow-on, defeating the one-sitting claim) and one-template-per-
+family (stops bench facts and tooling fixes propagating).
+
+## D4 — unattended flash is a recorded property, not a requirement (2026-08-10)
+
+benchloop required an unattended-reset path because the loop was the project.
+benchseed records, per profile, whether unattended flash exists and how
+(C3: esptool auto-reset over USB-Serial-JTAG; S2 Feather TFT candidate:
+TinyUF2 1200-baud touch, unmeasured). A board without it is not excluded; it
+simply cannot run unattended loops, and its profile says so.
+
+## D5 — the must-diverge is a self-test inside smoke.py (2026-08-10)
+
+`tools/smoke.py` (Phase 2) will assert against a deliberately wrong expected
+value and require the comparison to fail, ~10 lines. Rejected: benchloop-style
+tripwire firmware images — apparatus that defends benchloop's claim, not this
+one. The principle survives (a comparator that cannot go red proves nothing);
+the fleet does not.
+
+## D6 — ceremony deltas from benchloop (2026-08-10)
+
+No RFCs (this file instead), no `docs/evidence/`, no coverage protocol, no
+self-hosted runner, no governance tooling in-tree, CLAUDE.md an order of
+magnitude smaller. CI lints markdown only; the firmware cross-build in CI
+(cached SDK on a hosted runner) is deferred, not forgotten — adding it is a
+future decision here.
+
+## D7 — one overlay per board; no app-policy split (2026-08-10)
+
+benchloop split measured hardware facts (board overlay) from application
+policy (chosen nodes, in `app-policy.overlay` via `EXTRA_DTC_OVERLAY_FILE`).
+benchseed folds both into `app/boards/<board>.overlay` — template minimalism
+over taxonomy. A descendant that grows real measured geometry may reintroduce
+the split; that is its decision, recorded in its copy of this file.
+
+## D8 — the decision loop runs untracked from inception (2026-08-10)
+
+qsitu and intent were started before the first commit (operator instruction),
+and their artifacts — `.qsitu/`, `.intent/`, `intent.config.yaml`,
+`docs/cases/` — are gitignored. benchloop published its `.qsitu/` model
+deliberately; benchseed inverts that. Conclusions the loop reaches are
+committed here, and only here.
+
+## D9 — profiles carry a machine-readable profile.json (2026-08-10)
+
+`boards/<profile>/profile.json` is what `tools/smoke.py` consumes: board
+name, port glob, serial discipline flags, flash command, and a `status`
+field — a profile marked `unmeasured` is refused with a structured error
+rather than run on hope. `FACTS.md`/`RECIPE.md` stay the human record; the
+JSON restates only what tooling needs, and the two must not disagree.
+
+## D10 — the S2 graft is constrained by the pin, and the profile says so (2026-08-10)
+
+Established against the pinned tree (not on glass): the board definition
+exists (`adafruit_feather_esp32s2_tft` — the profile directory was renamed
+to match, per D9's profile-key-is-board-name rule), the cross-build passes,
+the SDK needed its Xtensa toolchain installed (the modular-SDK fact is now
+in CLAUDE.md), and **USB-CDC is unsupported for ESP32-S2 in Zephyr v4.3.1**
+— the console is `uart1`, so the boot report is unobservable over the USB
+cable alone. Decision: the profile stays `unmeasured` and the smoke gate is
+not weakened to accommodate the board. When the bench half runs, the console
+assertion either runs through a real USB-RS232 adapter or is reported as
+skipped — a flash-only result is not a pass. Rejected: unpinning Zephyr to
+chase S2 USB-CDC support (the pin is a bench fact, D2, and newer SDKs drop
+macOS x86_64 entirely).
+
+## D11 — smoke refuses any profile that is not `proven` (2026-08-10)
+
+The bench half of the S2 graft measured its flash path (ROM downloader over
+native USB-CDC; no USB presence at all once Zephyr runs; unit flash was
+fully erased at first contact, so TinyUF2 and the 1200-baud path do not
+exist on this unit). That made the old binary `unmeasured`-vs-run refusal
+dishonest in both directions: the S2 profile is no longer unmeasured, and it
+still must not run the gate — there is no observable. `tools/smoke.py` now
+refuses **any** profile whose status is not `proven`, echoing the status in
+the structured refusal; the S2 profile records `console-unreachable`. A
+profile earns `proven` only by passing the full gate on this bench.
+
+## D12 — the console may come from a bridge board, and a profile therefore needs two ports (2026-08-19)
+
+The S2's console became observable on this bench for the first time, through
+an ESP32-C3 running `bridge/`: S2 header TX (GPIO1) → C3 GPIO20, shared
+ground, listen-only, no power pin joined. The captured boot report carries
+the correct board name and strictly increasing ticks, and because the S2 has
+**no USB presence at all** while firmware runs, bytes arriving on the
+bridge's port can only have crossed the wire — the capture is evidence of
+execution, not of enumeration. The S2 profile moves from
+`console-unreachable` to `console-via-bridge`; D10's constraint is lifted by
+hardware, not by weakening anything.
+
+Two consequences follow, and both are why the profile is **not** yet
+`proven`:
+
+**A profile can no longer assume one port.** The flash port (the S2's ROM
+downloader, which exists only in download mode) and the console port (the
+C3 bridge, always present) are different devices. `profile.json` carries a
+single `port_glob` and `tools/smoke.py` reads one port; neither can express
+this. The schema needs a flash port and a console port as separate fields,
+with the console port optionally naming a bridge profile.
+
+**Boards must be resolved by USB descriptor, never by device name.**
+`port_glob: /dev/cu.usbmodem*` matches two devices as soon as a bridge is
+attached, so `bench.py`'s `find_port` raises `port-resolution` — reachable
+today on the C3 profile. Worse, names renumber: on this date the C3 and S2
+swapped names mid-session and an esptool op went to the wrong board,
+parking the bridge in its ROM downloader. Identity lives in VID/PID plus the
+serial number (`303a:1001` for the C3's USB-Serial-JTAG, `303a:0002` for the
+S2 downloader), and resolution must key on that.
+
+Rejected: relaxing the gate so a bridge-read console counts as a pass
+without the harness actually driving it. The gate asserts what it drives.
+
+Also recorded, so it is not re-derived: the **Jeff Probe** (Black Magic
+Probe firmware v1.6.2) does not work as a UART adapter on this bench — its
+GDB interface answers RSP, but no pin on its serial header carried a byte in
+loopback under either `convert_tdio` state. A plain USB-TTL adapter remains
+the simplest path and would free the C3 to be an app board again.
+
+## D13 — backups are keyed on identity *and* date, and taken before any overwriting session (2026-08-19)
+
+The S2 unit was found carrying an unrelated ESP-IDF application built
+2026-08-13 — six days after the graft was measured, and covered by no
+backup. The 2026-08-10 backup for that unit records an *erased* flash, so it
+proves a pre-state but would not have restored what was actually there.
+
+The ritual changes on two points. Backups are taken **before any session
+that will overwrite**, not only before the first flash of a new unit; and
+the filename carries the MAC **and** a date and a short what
+(`XX-XX-XX-XX-XX-XX-cue-tft-2026-08-19.bin`), because identity alone cannot
+say *when*. Every backup is checked for non-`0xFF` content on capture: a
+blank read and a genuinely blank flash are indistinguishable by size, and
+only one of them is worth keeping.
+
+This makes a unit's backup a series rather than a single file, which the
+profile records in a table.
+
+## D14 — unit identity is derived per profile, because the USB descriptor is not one everywhere (2026-08-19)
+
+The flash-backup gate keyed on the USB serial-number descriptor. On the C3
+that descriptor *is* the MAC, so it worked and the assumption went unnoticed.
+On the ESP32-S2 the same descriptor returned three different values in two
+days: **absent** (`ioreg`, 2026-08-10), the **MAC** (pyserial, 2026-08-19),
+and **`"0"`** (pyserial, later that day, downloader entered by BOOT-hold). A
+value that varies across sessions identifies nothing.
+
+This was not cosmetic. The gate refused to write the S2 while looking for
+`0*.bin`, with two valid backups sitting on disk under the unit's real MAC —
+a refusal that was correct in form and wrong in substance, which is the
+worst kind.
+
+A profile now declares `unit_identity`: `usb-serial` or `esptool-mac`. The
+esptool path reads the MAC from the chip with `--after no-reset`, so
+identifying a unit does not knock it out of a ROM downloader the operator
+entered by hand. Refusals name the identity source they used, so the next
+failure of this kind is visible in the verdict rather than inferred.
+
+Rejected: hardcoding the unit's MAC into the profile. Profiles are per
+board-family; unit facts belong in FACTS.md, and pinning one there would tie
+a family profile to a single board.
+
+## D15 — the S2 profile is `proven`, and its gate depends on a second board (2026-08-19)
+
+`adafruit_feather_esp32s2_tft` passed the full smoke gate on this bench —
+flash and console assertion in one invocation, `flashed: true`,
+`bridge_up: true`, ticks starting at 1 (the board was written and rebooted
+inside the gate run, not observed already running). Under D11 that is what
+earns `proven`, so the status is promoted.
+
+Two properties of this `proven` are unlike the C3's and are recorded rather
+than smoothed over:
+
+- **It is not self-contained.** The gate cannot run without a second board
+  carrying `bridge/`. `proven` here means "proven in this arrangement", and
+  the profile names the bridge it depends on.
+- **It has no unattended flash path.** Entering the downloader is the
+  attended BOOT-hold, so the board cannot run unattended loops (D4) even
+  though it now passes the gate. `proven` and `unattended` are different
+  claims, and this profile separates them.
+
+The bench consequence, stated plainly: with one C3 on the bench, that board
+is either the bridge or the C3 gate's app board. Both profiles cannot be
+gated in one session until a USB-TTL adapter or a second C3 arrives.
+
+## D16 — establish a peripheral works under *some* stack before debugging ours against it (2026-08-19)
+
+An attempt to let this bench rule on the S2's display controller — the
+profile's last candidate-not-measured entry — ended with the panel dark
+under every Zephyr configuration tried: node enabled, power rail hogged
+before driver init, upstream's own `samples/drivers/display` unmodified, and
+chip select moved from pinctrl `SPIM2_CSEL` to `cs-gpios`. Pin assignments
+were checked against Adafruit's Arduino variant header and every one matches
+Zephyr's board definition.
+
+Flashing **CircuitPython 10.2.1** ended it in one step: Adafruit's own stack
+reports `board.DISPLAY` 240x135, sets brightness, and `displayio` renders
+without error — into a panel that shows nothing. **The panel on this unit is
+faulty.** The controller is therefore unmeasurable here and stays a
+candidate permanently; the `cue_tft: ST7789 up` line recorded earlier was a
+foreign firmware rendering into the same dead panel.
+
+The method rule, which is the part worth keeping: **when a peripheral cannot
+be read back, establish that it works under some known-good stack before
+attributing failure to the stack under test.** Four Zephyr iterations rested
+on the unexamined assumption that the hardware worked. One vendor-stack
+flash tested that assumption directly. The board's `write-only` MIPI-DBI bus
+made this trap unavoidable from software alone: with no MISO, every display
+call returns success whether or not a controller is listening, so a display
+API on this board *cannot fail*. An API that cannot fail is not evidence
+(D5).
+
+The display code was reverted rather than kept. A template shipping
+`"ready":true` for a panel that displays nothing would hand every descendant
+a false positive — the exact failure this repo exists to prevent. What the
+work leaves behind is the record above and one piece of harness hardening it
+forced out: the gate now selects its own report kind (`report == "alive"`)
+rather than asserting over every `benchseed:` line, so firmware may add
+report kinds without silently changing what the gate means.
+
+Also recorded, unrelated to this unit's fault: the board's own documentation
+names `samples/drivers/display` and the lvgl sample as the way to test the
+TFT, and **neither compiles** for this board — `__device_dts_ord_26
+undeclared`, because the board ships the panel node `disabled` and the
+samples never enable it. That is an upstream defect, reproducible on any
+unit.
+
+## D17 — the gate asserts liveness; other peripherals are recorded as facts, not assertions (2026-08-19)
+
+With the display dead, the S2's remaining peripherals were surveyed for
+something the bench could assert on instead. The survey used D16's rule —
+readable or not — and the answer was mostly no:
+
+- **Write-only** (NeoPixel, both LEDs): cannot fail, so cannot be evidence.
+  Adding one would reproduce the display trap and ship it to every
+  descendant.
+- **Needs a human** (user button): breaks unattended loops (D4).
+- **Not declared** (fuel gauge): the board doc mentions it; no devicetree
+  node exists, and it would need a battery to read meaningfully.
+- **Blocked upstream** (PSRAM): the board includes `esp32s2_wroom.dtsi`, a
+  module with no PSRAM, while the silicon is ESP32-S2FNR2 with 2 MB
+  embedded. `psram0` stays `size = <0x0>`, SPIRAM heaps fail to link, and
+  forcing the size makes the board unable to reach its console at all.
+- **Works** (core temperature): a real hardware read per fetch, 24.29 °C
+  ambient rising to 28.29 °C under a fingertip. Quantized to 1.00 °C.
+
+Decision: **the gate keeps asserting liveness only.** The temperature
+sensor is the one peripheral that cleanly answers, and it is still not worth
+a gate assertion — a 1 °C-resolution die reading on a bench board would fail
+essentially never, and when it did it would be reporting on the room, not
+the board. An assertion earns its place by being able to go red for a reason
+someone would act on.
+
+The general rule, which is what a template needs: **a profile records what
+the bench measured; it does not become a conformance suite.** Peripheral
+findings go in FACTS.md. Every assertion added here is inherited by every
+descendant project, forever, and maintained by people who did not choose it.
+
+Rejected: adding the NeoPixel as a "visible sign of life". It is exactly the
+write-only, human-interpreted signal the inherited constraint forbids, and
+today is the second time that trap was nearly walked into.
+
+## D18 — a qualified board target renames the board files, silently (2026-08-20)
+
+An ESP32-S3 is inbound, so the S3 was grafted as a **host half** first — D10's
+pattern, established against the pinned tree with no board on the bench. The
+toolchain (`xtensa-espressif_esp32s3_zephyr-elf`, its own, not the S2's) is
+installed and `app` cross-builds clean. Two things the build taught, both of
+which break patterns this repo states as flat rules.
+
+**A bare board name does not build.** The S3 is dual-core, so Zephyr demands
+`esp32s3_devkitm/esp32s3/procpu`. Every recipe here says `-b <board>`, and on
+this part that fails with an error that reads like a missing board rather than
+a missing qualifier. `CONFIG_BOARD` still resolves to the bare name, so the
+gate's board-name assertion and `profile.json`'s `board` field are unaffected —
+the qualifier is a build concern only.
+
+**The board-file convention does not fire under the bare name, and says
+nothing.** This repo's rule (D3, CLAUDE.md) is that `app/boards/<board>.overlay`
+lives where Zephyr auto-applies it. Under a qualified target Zephyr looks for
+the *target* name with `/` → `_`. Measured both ways: a probe overlay named
+`esp32s3_devkitm_esp32s3_procpu.overlay` was reported as "Found devicetree
+overlay"; the bare-named build found none and **still exited 0**.
+
+That silence is the decision-worthy part. A wrong overlay name here is not a
+build error, it is a build that succeeds while ignoring your hardware
+configuration — the class of failure this repo exists to prevent, arriving
+through a naming convention rather than through firmware. It matters
+immediately: the S3's stock console is `uart0` with `usb_serial` disabled,
+which is exactly what the C3's overlay exists to override.
+
+Decision: **CLAUDE.md's overlay rule is amended to state the qualified-target
+form**, and the S3 profile records both traps before hardware arrives. Rejected:
+committing an S3 overlay now to "get ahead" — nothing has established which
+console is reachable on this board, and the C3's answer (native USB-Serial-JTAG)
+and the S2's (no USB console at all) differ from each other, so there is no
+default to inherit.
+
+The profile is `unproven` and names no port descriptors. A green cross-build
+proves the toolchain and the tree, never the board.
+
+
+## D19 — two families share one USB descriptor, so a proven profile gained a pinned serial (2026-08-21)
+
+An ESP32-H2 (Waveshare ESP32-H2-Zero) arrived and enumerated as `303a:1001` —
+**the same VID/PID the ESP32-C3 presents**. Both parts reach the host over the
+on-die USB-Serial-JTAG, and that peripheral's descriptor identifies the
+peripheral, not the part.
+
+`bench.find_port` requires exactly one match and raises a structured
+`port-resolution` error otherwise. So the collision is not a wrong-board
+hazard — D12's rule already prevents that. It is worse in a quieter way: with
+both boards attached, the **C3's** gate goes red, and the error names the C3's
+own descriptor spec while the actual cause is a different board being plugged
+in. A green-to-red transition on a proven profile, caused by hardware that
+profile has never heard of.
+
+The S3 profile predicted this collision in the abstract and named the fix —
+pin the serial number. It arrived from a different part than expected, which
+is the argument for having written it down.
+
+Decision: **both profiles pin `serial` in `flash_port` and `console_port`.**
+`profile.json`'s schema already carried the optional field and
+`matching_ports` already honoured it; only the data was missing. This is an
+edit to a `proven` profile, made deliberately and recorded here because the
+repo's default is to leave those alone.
+
+Rejected: leaving the C3 unpinned and relying on not having both boards
+attached at once. The bench has three boards and one of them is a bridge; "do
+not plug both in" is not a property a gate can assert.
+
+Rejected: making `find_port` disambiguate by preferring some heuristic. The
+refusal is correct behaviour — a tool that guesses which of two identical
+descriptors you meant is exactly what D12 exists to prevent.
+
+Note that pinning a serial makes a profile **unit-specific**. That is a real
+cost: a descendant cloning this template inherits a profile naming a board it
+does not own, and must re-measure the serial. It is the smaller cost. The
+alternative is a family-generic profile that silently breaks whenever a second
+board of any related family is on the bench.
+
+## D20 — the H2's DTR/RTS behaviour inverts the C3's, and the gate keeps resetting anyway (2026-08-21)
+
+The C3's facts record two things about opening its console: DTR/RTS select
+download mode rather than flow control, so both must be cleared before
+`open()`; and opening the port reboots the MCU on every host connect.
+
+Neither held on the H2. Measured 2026-08-21, four alternating trials on a board
+running `app`:
+
+- Clearing DTR/RTS before `open()` **resets the board**, 2/2 —
+  `rst:0x15 (USB_UART_HPSYS)`, ticks from 0.
+- Leaving pyserial's defaults asserted **does not reset it**, 2/2 — no ROM
+  banner, ticks continuing mid-stream from 7. It also does not strand the board
+  in the ROM downloader, which on the C3 is the documented symptom.
+
+So on this part the reset is caused by the *clearing*, not by the connection,
+and the C3's rule is not merely unnecessary here — it is the thing doing the
+resetting.
+
+Decision: **`clear_dtr_rts_before_open` stays `true` in the H2 profile.** Not
+because the C3's reason applies, but for a different one: the gate exists to
+prove the board boots, and an open that resets makes every run observe a real
+boot from tick 0 rather than whatever the board happened to be doing. A gate
+that attaches mid-stream proves something is alive; a gate that resets proves
+something boots. The second is the stronger assertion and costs nothing here.
+
+The asserted-DTR open is recorded in the recipe as the measured way to attach
+to a running board without disturbing it — a capability the C3 does not appear
+to have, and one a future harness may want.
+
+Rejected: editing the C3's facts to match. The C3 was not on the bench for this
+work. It is entirely possible its reboot-on-open has the same cause and was
+attributed to the connect, but that is a hypothesis, and this repo does not
+record hypotheses as facts. Both profiles now carry the open question
+explicitly, to be settled the next time both boards are on the bench.
+
+The general rule this reinforces, third time now: **serial discipline is a
+per-family fact and does not transfer.** The C3, the S2 and the H2 each
+answered differently, and on two occasions this bench has read a working
+device as dead by assuming otherwise.
+
+## D21 — the H2 profile is `proven`, and the profile is unit-specific (2026-08-21)
+
+Promoted on the strength of four bench runs on 2026-08-21, all green:
+`--attempt --flash` from a board parked in the bootloader (7 reports, ticks
+0–6); `--attempt` with no flash, proving the console alone (7 reports, ticks
+0–6); `--attempt --flash` against a board **executing `app`**, which is what
+establishes unattended flash rather than assuming it (6 reports, ticks 0–5);
+and one run with no `--attempt` after the status edit, confirming the gate
+accepts the profile on its own terms.
+
+Promotion is a human edit to `profile.json`, made here on that evidence (D11).
+The tool never does it to itself, and `--attempt` is how a profile earns the
+status rather than a way around the refusal.
+
+Two caveats travel with the promotion, and both are recorded in the profile
+rather than left to be rediscovered.
+
+**The profile is unit-specific.** D19 pinned a serial number to break the
+`303a:1001` collision with the C3, so `boards/esp32h2_devkitm/profile.json`
+names *this* board. A descendant cloning the template inherits a profile
+pointing at hardware it does not own and must re-measure the serial before the
+gate resolves anything. That is the cost of the pin and it is the smaller one;
+the alternative breaks silently whenever a second Espressif part is attached.
+
+**The board is a Waveshare ESP32-H2-Zero built against Zephyr's
+`esp32h2_devkitm`.** Zephyr v4.3.1 ships no Waveshare H2 board and the SoC is
+the same part. The substitution is sound for everything `proven` covers,
+because the console path is the SoC's own USB-Serial-JTAG rather than anything
+the board routes — but it does **not** extend to pin assignments or the
+partition layout, which remain DevKitM values nothing has ruled on. `proven`
+here means the gate's assertion holds: the board boots, reports, and ticks. It
+has never meant more than that (D17), and on a board-name substitution it is
+worth saying so out loud.
+
+## D22 — the CoreS3 profile is written from both halves, and needs less ceremony than any board before it (2026-08-22)
+
+An M5Stack CoreS3 came onto the bench and was measured the same day: host half
+against the pinned tree, bench half against the board. `boards/m5stack_cores3/`
+is written from those measurements and `status` stays `unproven` pending the
+human edit that promotes it (D11). The gate passes under `--attempt --flash`:
+7 reports, ticks 0–6, real flash through the profile's own sequence.
+
+The profile is thinner than every one before it, and that is a measured
+property rather than a shortcut anyone took.
+
+**No console overlay.** Upstream Zephyr already sets `zephyr,console =
+&usb_serial` and enables the node in `m5stack_cores3_procpu_common.dtsi`. The
+C3, the H2 and the S2 each need `app/boards/<board>.overlay` to reach a usable
+console; this board needs nothing, so `app/boards/` gains no file for it. An
+empty overlay would be a file that does nothing and implies something. D18
+still governs whatever this board eventually *does* need — the target is
+qualified, so a future overlay is named for the target.
+
+**One-command flash.** The C3 and the H2 follow `west flash` with a benign
+`esptool --after watchdog-reset` op, because west's esp32 runner ends in a hard
+reset that is a no-op on a JTAG-only board with no physical RTS→EN wire. On the
+CoreS3 that hard reset works. Measured, not inferred: after a plain `west
+flash`, attaching **without touching DTR/RTS** — the non-resetting open — read
+`tick:1`, a boot nothing else could have caused. The second command would be
+ceremony, so `profile.json` carries a single-entry `flash` sequence.
+
+**DTR/RTS inverts the C3 and matches the H2 — with a different reset cause.**
+Clearing both lines before `open()` reboots this board (`rst:0x15
+(USB_UART_CHIP_RESET)`, ticks from 0); leaving pyserial's defaults asserted
+attaches to a running board mid-stream and does not park it in the ROM
+downloader. The H2 reports `USB_UART_HPSYS` for the same-shaped behaviour, so
+the two are not one mechanism reported identically. The profile keeps the
+clearing regardless, for D20's reason: a gate should observe a boot, not merely
+liveness.
+
+Three families on this bench now give three different DTR/RTS answers and three
+of them share `303a:1001`. The rule that a family's serial discipline is never
+transferable (D20) is not softening with evidence; it is hardening.
+
+**What the profile does not cover.** The BMI270 is on the board and absent from
+the devicetree, and its INT1/INT2 are reported no-connect by a schematic this
+bench has not verified itself — nothing here rules on reaching it. PSRAM,
+`appcpu`, the `se` variant, and every enabled peripheral in the board
+devicetree (LCD, touch, PMIC, RTC, amp, expander, SD) are untouched. Per D17
+the gate asserts liveness and nothing more, which on a board this well-populated
+is worth restating.
+
+## D23 — the CoreS3 profile is `proven`, and USB presence is not implied by the cable (2026-08-22)
+
+Promoted on four green bench runs on 2026-08-22, every one of them 7 reports
+with ticks 0–6: `--attempt --flash` against a board executing `app`, twice —
+which is what establishes unattended flash rather than assuming it; `--attempt`
+with no flash, proving the console alone; and one run with **no** `--attempt`
+after the status edit, confirming the gate accepts the profile on its own terms.
+
+Promotion is a human edit to `profile.json`, made here on that evidence (D11).
+`tools/testdata/cores3-boot-capture.txt` is the verbatim capture from the
+console-only run and is parsed host-side by `make -C tools test`, so this board
+now carries the same CI coverage the C3 and the H2 do.
+
+Two caveats travel with the promotion.
+
+**The profile is unit-specific.** It pins `XX:XX:XX:XX:XX:XX` to break the
+`303a:1001` collision with the H2 — the same cost D19 and D21 already recorded,
+now paid by a third profile. A descendant cloning the template inherits a
+profile pointing at hardware it does not own and must re-measure the serial
+before the gate resolves anything.
+
+**This board can leave the bus while cabled, and did.** Between two gate runs
+the CoreS3 vanished — no port, nothing in pyserial's view, while the H2 beside
+it on the same hub was untouched. It returned some minutes later running `app`,
+which is itself a small fact worth having: the board boots the flashed image
+after whatever that was, with nothing attending it.
+
+The cause is **not established** and is not recorded as one. What is worth
+recording is the asymmetry: unlike the C3 and the H2, this board carries an
+AXP2101 PMIC and a power button, so it can cut its own rails with the cable
+still in. On those boards a present cable implies a present device and the
+bench has never had to think about it. Here it does not, and a harness that
+assumes otherwise will read a powered-down board as a broken one.
+
+The gate's refusal was the right shape throughout: it named the missing
+descriptor, listed what *was* attached, and exited non-zero rather than hanging
+on a port that would never appear. Structured failure earned its keep.

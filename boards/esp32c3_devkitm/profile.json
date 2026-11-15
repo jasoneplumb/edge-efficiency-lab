@@ -1,0 +1,14 @@
+{
+  "board": "esp32c3_devkitm",
+  "status": "proven",
+  "flash_port": {"vid": "303a", "pid": "1001", "serial": "XX:XX:XX:XX:XX:XX"},
+  "unit_identity": "usb-serial",
+  "console_port": {"vid": "303a", "pid": "1001", "serial": "XX:XX:XX:XX:XX:XX"},
+  "baud": 115200,
+  "clear_dtr_rts_before_open": true,
+  "unattended_flash": true,
+  "flash": [
+    ["west", "flash", "-d", "{build_dir}", "--esp-device", "{port}"],
+    ["python", "-m", "esptool", "--port", "{port}", "--after", "watchdog-reset", "flash-id"]
+  ]
+}

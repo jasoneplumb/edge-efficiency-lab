@@ -2,6 +2,17 @@
 """Integrate user-selected, explicitly marked windows. Never bridge lost samples."""
 import argparse,json,statistics,math
 
+def errors(records,start,end):
+    """Count error records in the window. One without t_us (the host's parse_error) lies between its timed neighbours in file order."""
+    def hit(lo,hi): return (lo<=end and start<=hi) if lo<=hi else (lo<=end or start<=hi)  # lo>hi: the recorder's clock restarted
+    bad=held=0; lo=-math.inf
+    for r in records:
+        err=r.get('type') in ('acq_error','parse_error','start')
+        if 't_us' in r:
+            bad+=held*hit(lo,r['t_us'])+(err and start<=r['t_us']<=end); held=0; lo=r['t_us']
+        elif err: held+=1
+    return bad+held*hit(lo,math.inf)
+
 def report(records,start,end):
     if end<=start: raise ValueError('nonpositive window')
     samples=[r for r in records if r.get('type')=='sample' and start<=r['t_us']<=end]
@@ -17,7 +28,7 @@ def report(records,start,end):
     wake=[r['t_us'] for r in events if r.get('name')=='wake' and r.get('level')==1]
     boots=[r['t_us'] for r in events if r.get('name')=='boot' and r.get('level')==1]
     duration=(end-start)/1e6
-    bad=sum(r.get('type') in ('acq_error','parse_error','start') for r in records if start<=r.get('t_us',start)<=end)
+    bad=errors(records,start,end)
     valid=covered/duration>=.98 and gaps==0 and bad==0 and not any(r.get('saturated') for r in samples)
     return {'duration_s':duration,'covered_s':covered,'coverage_fraction':covered/duration,
             'samples':len(samples),'gap_intervals':gaps,'error_records':bad,'valid_energy':valid,

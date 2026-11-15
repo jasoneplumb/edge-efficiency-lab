@@ -23,7 +23,7 @@ Inception, and the import of the first experiment the same day (issue #1). This 
 - `firmware/uno_q_wake/uno_q_wake.ino`: **NOT COMPILED**. No Arduino core for the UNO Q was used.
 - `firmware/pico2/main.py`: **NOT RUN** on a Pico 2.
 - Register constants: the procedure's `ADC_CONFIG = 0x3B40` and the firmware's `(3 << 12) | (5 << 9) | (5 << 6)` are the same number. Both are checked against the INA228 datasheet below (issue #6).
-- Defect, reproduced again from the tree: one `parse_error` record anywhere in a trace makes `valid_energy` false for every window. 301 clean synthetic samples, window 1 s to 2 s, gave `valid_energy = True`, `error_records = 0`; the same samples plus one such record gave `valid_energy = False`, `error_records = 1` (issue #3). Not fixed here.
+- Defect, reproduced again from the tree: one `parse_error` record anywhere in a trace makes `valid_energy` false for every window. 301 clean synthetic samples, window 1 s to 2 s, gave `valid_energy = True`, `error_records = 0`; the same samples plus one such record gave `valid_energy = False`, `error_records = 1` (issue #3). Not fixed here; fixed later the same day, under "The analyzer's placement of parse errors" below.
 - Defect, found by reading and **not reproduced**: after a serial failure the recorder stops writing but keeps waiting for operator input (issue #4). Not fixed here.
 - The wiring CSV against the SVG and the procedure, and the facts the procedure cites about the UNO Q, the INA228, the Linux device tree and the Arduino tooling: read and recorded under "Cited facts against their sources" below (issue #6). The SVG and CSV are still as received.
 - The procedure's eight external links: all returned HTTP 200 on 2026-11-15. Six were read; the two that were only fetched are named below.
@@ -240,6 +240,21 @@ Not covered, and found by reading:
 - `suspend.py` when the write to `state` itself fails (the kernel refusing the suspend): no fake for it and no test. As written the script would exit on the `OSError` without printing an "after" record.
 - A final line with no newline when the recorder stops is not written. Not tested; it borders on #4.
 - `firmware/pico2/main.py` and the sketch: still not run by anything.
+
+## The analyzer's placement of parse errors (issue #3)
+
+`targets/uno-q/host/analyze.py` changed, and seven tests added in a new file, `targets/uno-q/tests/test_parse_error_placement.py`. `test_analysis.py` is still as received. Python 3 on macOS. Everything here is synthetic: no trace from a recorder exists, and no `parse_error` written by `host/capture.py` has been seen.
+
+- Before the fix, with the new tests in place: `test_parse_error_outside_window` and `test_parse_error_across_a_recorder_restart` **FAILED** (`error_records` 1, expected 0, in a window the parse error is not near), which is the defect. The other five passed against the old analyzer, which counted a parse error in every window; they hold the fix to still counting where it should.
+- After the fix: `python3 -m unittest discover -s targets/uno-q/tests`: **PASS**, 88 tests in five files, the 81 of issue #5 and these seven. No existing test was changed.
+- The issue's case, re-run: 301 clean synthetic samples at 100 Hz, window 1 s to 2 s, plus one `{"type": "parse_error"}` record appended, now gives `valid_energy = True`, `error_records = 0`.
+- The rule: a record of type `acq_error`, `parse_error` or `start` that carries `t_us` is counted when that time is in the window, as before. One without `t_us` is bracketed by the nearest timed records before and after it in file order and counted when that bracket overlaps the window, ends included. With no timed record on one side, the bracket is open on that side.
+- Covered by the tests: a parse error before, after and far from the window (not counted); inside it (counted); in the sample interval that ends at the window's start or begins at its end (counted); first or last in the file (counted in the window at that end of the trace); three together (counted three times); `start` and `acq_error` records with `t_us` (counted by `t_us`, wherever they sit in the file).
+- If the timed record after a parse error is earlier than the one before it, the recorder's clock restarted between them. The lost line is then counted in any window that reaches the earlier bracket end or starts before the later one. One test covers this. A trace with a restart in it has two clocks and its marks are ambiguous for other reasons; nothing here resolves that.
+- `host_monotonic_ns` is not used. `capture.py` writes records from one thread in arrival order, so file order is the host's order.
+- **NOT PERFORMED**: any run against a recorded trace. `host/capture.py` was not run.
+- `npx markdownlint-cli2` and `make -C tools test`: **PASS**.
+- The fix adds `errors(records, start, end)` to `host/analyze.py` and replaces the one line in `report` that counted error records. Nothing else in the file is changed.
 
 From the project root:
 

@@ -10,15 +10,15 @@ State as of 2026-11-15 (archive imported, no release). The work is ordered so th
 - **Import (#1).** The archive is in `targets/uno-q/`, byte for byte, with its README renamed to `PROCEDURE.md`. Its three synthetic tests run in the `ci` job. Nothing in it is fixed yet.
 - **Inherited bench (#2).** `app/`, `bridge/` and `boards/` are removed; `tools/` is kept as bench practice and its host tests still run in the `ci` job (D26). The license stays Apache-2.0.
 - **Cited facts (#6).** Each source the procedure cites was fetched and read on 2026-11-15, and the wiring CSV was compared with the SVG and the procedure row by row (`docs/VALIDATION.md`). The INA228 register facts, the pin map, the JCTL voltage limits, the upstream device tree and the tooling names are as the procedure says. Three things are not settled by reading. The two schematic sets in Arduino's PDF put the 5 V header pin on different nets, and the wake line has a drawn link to the PMIC reset input (both #18). The physical JCTL pin for VOL_DOWN is still a candidate, schematic pin 3; identifying it on the board is the operator's DMM step, gated in #7 and not covered by #18. The CSV lacks a row for the bus-sense connection (#19).
-
 - **Tests for the rules that refuse (#5).** Every rule that makes the analyzer withhold `valid_energy`, the marker lookup, the recorder's `parse_error` and overwrite refusal, and the target script's state selection and suspended-time arithmetic each have a test that was shown to fail when the rule is broken (`docs/VALIDATION.md`). All of it runs on synthetic records and fakes, in the `ci` job. The refusals themselves are still tracebacks, not structured verdicts (#24).
+- **Parse errors (#3).** The analyzer places a `parse_error` between the timed records written before and after it and counts it only in windows that span overlaps. One corrupt line no longer invalidates every window in a trace. Synthetic tests only (`docs/VALIDATION.md`).
 
 ## Next
 
 In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
 
 1. **Phase 1: host-side correctness.** No hardware. Each change is a diff against the import.
-   - Fix the analyzer's handling of parse errors (#3) and the recorder's handling of a lost serial port (#4).
+   - Fix the recorder's handling of a lost serial port (#4).
    - Make the scripts' refusals structured (#24).
 2. **Phase 2: bring-up.** Each step is measured before the next depends on it.
    - With a DMM, before anything is connected: identify the physical JCTL pin for VOL_DOWN in mating orientation (a gate in #7).

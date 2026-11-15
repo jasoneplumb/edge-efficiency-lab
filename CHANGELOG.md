@@ -20,6 +20,9 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 - `docs/DECISIONS.md` D26: the inherited ESP32 bench is removed and `tools/` is kept as bench practice
 - Issues #1 to #14: importing the archive, two defects and the test gaps found reading it, checking its cited facts, hardware bring-up, and the three measurement phases
 
+### Fixed
+- `targets/uno-q/host/analyze.py`: a `parse_error` record is placed between the timed records written before and after it and counted only in windows that span overlaps. One corrupt line anywhere in a trace used to make `valid_energy` false for every window (#3)
+
 ### Changed
 - README and CLAUDE.md describe this repository, not the template it came from
 - CI is one `ci` job (markdown lint, the inherited smoke-harness host tests, then the UNO Q analyzer's synthetic tests)

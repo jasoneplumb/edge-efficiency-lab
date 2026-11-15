@@ -550,3 +550,35 @@ What did not change: `app/`, `bridge/`, `boards/`, `tools/`, `LICENSE` and
 Pico 2 and uses none of the ESP32 bench. Whether those boards become devices
 under test, the tooling is kept as practice, or it is all removed is issue #2
 and is **not decided here**. The license is likewise inherited and undecided.
+
+## D25 — one directory per device under test, and the first import is verbatim (2026-11-15)
+
+The first experiment arrived as an archive, `uno-q-power-lab.zip`, revision
+0.1 dated 2026-11-14, SHA-256
+`e246a32bec5be157dbd0904a567fdcca042b219fcf9a79a41c41abcc8a6d27ae`. Two
+things were decided before it landed (issue #1).
+
+**Where it sits.** Under `targets/uno-q/`, not at the root. `targets/` holds
+one directory per device under test, so a second device is a sibling and
+neither owns the top level. The archive's own layout (`firmware/`, `host/`,
+`target/`, `tests/`, `hardware/`) is kept inside that directory.
+
+**How it lands.** Byte for byte, in one commit, before any fix. Two defects
+and the test gaps were already known from reading the archive (#3, #4, #5),
+and its wiring and cited facts are unchecked (#6). Importing first means each
+of those changes is a diff against what was received rather than folded into
+the arrival.
+
+The one rename is the archive's `README.md`, which is
+`targets/uno-q/PROCEDURE.md`: it is a 24 KB build and test procedure, not a
+front page, and a second `README.md` would be rendered by GitHub as the
+directory's description. The file's contents are unchanged, and the relative
+paths it uses (`hardware/wiring.svg`, `host/capture.py`, ...) still resolve
+from `targets/uno-q/`.
+
+Markdown lint accepted the procedure as received under this repository's
+configuration, so no exclusion was added. Had it not, the decision was to
+exclude that one file rather than edit it.
+
+Not decided here: what the inherited ESP32 bench is for (#2), which is the
+other decision that shapes the tree.

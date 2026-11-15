@@ -1,19 +1,19 @@
 # Implementation plan
 
-State as of 2026-11-15 (inception, no release). The work is ordered so that nothing is wired before its cited facts are checked, and no energy number is reported before the recorder that produced it has been characterized.
+State as of 2026-11-15 (archive imported, no release). The work is ordered so that nothing is wired before its cited facts are checked, and no energy number is reported before the recorder that produced it has been characterized.
 
 ## Done
 
 - **Repository.** Created from the benchseed template, re-identified, with CI and the label-triggered review workflow.
 - **Specification.** `SPEC.md` drafted from the UNO Q Power Lab archive, revision 0.1.
 - **First reading of the archive.** Its three synthetic tests pass and its Python files parse (`docs/VALIDATION.md`). Two defects and the test gaps are filed as #3, #4 and #5.
+- **Import (#1).** The archive is in `targets/uno-q/`, byte for byte, with its README renamed to `PROCEDURE.md`. Its three synthetic tests run in the `ci` job. Nothing in it is fixed yet.
 
 ## Next
 
 In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
 
-1. **Phase 1: import and host-side correctness.** No hardware.
-   - Import the archive verbatim (#1).
+1. **Phase 1: host-side correctness.** No hardware. Each change is a diff against the import.
    - Fix the analyzer's handling of parse errors (#3) and the recorder's handling of a lost serial port (#4).
    - Extend the tests to every rule that can invalidate a window (#5).
    - Check the archive's cited facts against their sources (#6).
@@ -30,4 +30,4 @@ In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
 
 ## Open decisions
 
-Listed in `SPEC.md`. The two that shape the tree are where the first experiment sits (#1) and what the inherited ESP32 bench is for (#2); both should be settled before the import lands.
+Listed in `SPEC.md`. Where the first experiment sits is settled: `targets/uno-q/`, one directory per device under test (D25). The one that still shapes the tree is what the inherited ESP32 bench is for (#2).

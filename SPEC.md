@@ -1,5 +1,5 @@
 # SPEC: Edge Efficiency Lab (draft)
-Draft of 2026-11-15, derived from the UNO Q Power Lab archive, revision 0.1 (2026-11-14). Nothing here is implemented in this repository until the archive is imported (issue #1), and nothing has been verified on hardware. Requirements describe what the lab must do; `docs/VALIDATION.md` records what has been shown.
+Draft of 2026-11-15, derived from the UNO Q Power Lab archive, revision 0.1 (2026-11-14). The archive is imported verbatim under `targets/uno-q/` (issue #1). It describes its own code as a first-pass implementation, and nothing has been verified on hardware. Requirements describe what the lab must do; `docs/VALIDATION.md` records what has been shown.
 
 ## Objective
 Measure the whole-board DC input energy of an edge device, and establish with an instrument independent of that device whether its low-power states are entered, held and left correctly. First target: the Arduino UNO Q (Qualcomm QRB2210 running Linux, STM32U585 microcontroller). First question: does the STM32 keep executing while the QRB2210 is suspended, and can it wake Linux through a GPIO?
@@ -46,7 +46,6 @@ AC-005 Endurance: the result of 100 consecutive cycles per configuration is repo
 Per-rail power inside the device, sub-millisecond transients and true peak current, unattended cycling, and production reliability claims.
 
 ## Open decisions
-- Where the first experiment sits in the tree, at the root or under a per-target directory (#1).
 - What the ESP32 bench inherited from the template is for (#2).
 - The license. `LICENSE` is Apache-2.0 and `NOTICE` names benchseed, both inherited and not yet decided for this repository.
 - Whether the energy integral uses each sample's emit time or its conversion start time (#8).

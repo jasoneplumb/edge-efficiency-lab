@@ -1,31 +1,51 @@
 # Validation report: 2026-11-15
 
-Inception. This records what was checked when the repository was created, how, and what was not.
+Inception, and the import of the first experiment the same day (issue #1). This records what was checked, how, and what was not.
 
 - Power, voltage, current or energy measurement: **NOT PERFORMED**. No fixture has been built.
 - Suspend, wake or microcontroller continuity on a UNO Q: **NOT PERFORMED**. No board has been tested.
-- The UNO Q Power Lab archive, revision 0.1 (2026-11-14), states of itself that no physical tests were performed in creating it and that its code is a first-pass implementation. It is not in this repository yet (issue #1).
+- The UNO Q Power Lab archive, revision 0.1 (2026-11-14), states of itself: "No physical tests were performed in creating this package. The code is a first-pass implementation". It also states that the STM32 firmware build and upload and the Pico firmware's execution have not been tested on hardware, and that it includes no power or wake measurements. Importing it changes none of that.
 
-## The archive, read outside the repository
+## The import, `targets/uno-q/`
 
-`uno-q-power-lab.zip`, 10 files, SHA-256 `e246a32bec5be157dbd0904a567fdcca042b219fcf9a79a41c41abcc8a6d27ae`, unpacked to a scratch directory. Python 3.15.2 on macOS.
+`uno-q-power-lab.zip`, 10 files, 42438 bytes unpacked. Python 3.15.2 on macOS.
 
-- `tests/test_analysis.py`: **PASS**, 3 tests. They are synthetic and cover a constant load, one dropped sample, and wake and boot edge counts.
-- `host/analyze.py`, `host/capture.py`, `target/suspend.py` and `firmware/pico2/main.py` parse as Python: **PASS**. For the MicroPython file this checks syntax only; it imports `machine` and cannot run on a host.
+- Archive SHA-256 before unpacking: `e246a32bec5be157dbd0904a567fdcca042b219fcf9a79a41c41abcc8a6d27ae`, **MATCHES** the value in issue #1.
+- Byte identity: the SHA-256 of each of the 10 blobs in the import commit equals that of the corresponding archive file: **PASS**. `targets/uno-q/PROCEDURE.md` is compared with the archive's `README.md`; the other nine keep their paths. All ten are mode 100644, as in the archive.
+- The archive was unpacked to a new scratch directory outside the repository and every file was read before anything in it was run. Python ran against it with `-I`.
+- `npx markdownlint-cli2` with `targets/uno-q/PROCEDURE.md` in scope: **PASS**, 18 files, 0 issues. No exclusion was added to `.markdownlint-cli2.jsonc`.
+
+## The imported code, re-run from the repository tree
+
+- `python3 targets/uno-q/tests/test_analysis.py`: **PASS**, 3 tests (`test_energy`, `test_gap`, `test_events`). They are synthetic and cover a constant load, one dropped sample, and wake and boot edge counts. They need no board and no pyserial.
+- `host/analyze.py`, `host/capture.py`, `target/suspend.py` and `firmware/pico2/main.py` parse as Python (`ast.parse`): **PASS**, 4 of 4. For the MicroPython file this checks syntax only; it imports `machine` and cannot run on a host.
 - `host/capture.py` and `target/suspend.py`: **NOT RUN**. One needs a serial port, the other a Linux target and root.
 - `firmware/uno_q_wake/uno_q_wake.ino`: **NOT COMPILED**. No Arduino core for the UNO Q was used.
 - `firmware/pico2/main.py`: **NOT RUN** on a Pico 2.
-- Register constants: the README's `ADC_CONFIG = 0x3B40` and the firmware's `(3 << 12) | (5 << 9) | (5 << 6)` are the same number. Neither has been checked against the INA228 datasheet (issue #6).
-- Defect, reproduced: one `parse_error` record anywhere in a trace makes `valid_energy` false for every window. 301 clean synthetic samples plus one such record, window 1 s to 2 s, gave `valid_energy = False`, `error_records = 1` (issue #3).
-- Defect, found by reading and **not reproduced**: after a serial failure the recorder stops writing but keeps waiting for operator input (issue #4).
-- Not checked: the wiring CSV against the SVG and the README, and every fact the README cites about the UNO Q, the INA228, the Linux device tree and the Arduino tooling (issue #6).
+- Register constants: the procedure's `ADC_CONFIG = 0x3B40` and the firmware's `(3 << 12) | (5 << 9) | (5 << 6)` are the same number. Neither has been checked against the INA228 datasheet (issue #6).
+- Defect, reproduced again from the tree: one `parse_error` record anywhere in a trace makes `valid_energy` false for every window. 301 clean synthetic samples, window 1 s to 2 s, gave `valid_energy = True`, `error_records = 0`; the same samples plus one such record gave `valid_energy = False`, `error_records = 1` (issue #3). Not fixed here.
+- Defect, found by reading and **not reproduced**: after a serial failure the recorder stops writing but keeps waiting for operator input (issue #4). Not fixed here.
+- Not checked: the wiring CSV against the SVG and the procedure, and every fact the procedure cites about the UNO Q, the INA228, the Linux device tree and the Arduino tooling (issue #6). The SVG and CSV are imported as received.
+- Not checked: that the procedure's external links resolve.
 
 ## This repository
 
-- `npx markdownlint-cli2` and `make -C tools test`: **PASS** locally before the inception commit. The second runs the smoke harness inherited from benchseed against recorded ESP32 captures. It says nothing about this lab's measurements.
+- `npx markdownlint-cli2` and `make -C tools test`: **PASS** locally before the inception commit, and again with the import in the tree. The second runs the smoke harness inherited from benchseed against recorded ESP32 captures. It says nothing about this lab's measurements.
+- The `ci` job now also runs `python3 targets/uno-q/tests/test_analysis.py`. Its result on a hosted runner is the pull request's check, not something recorded here.
 - No type-checker is configured. The repository holds Python, C and shell with no static type check in CI.
 - Not covered: any firmware build, in CI or locally, for this repository.
 
 ## Reproduce
 
-From the project root: `npx markdownlint-cli2` and `make -C tools test`. The archive checks above were run against the unpacked archive and cannot be reproduced from this repository until issue #1 lands.
+From the project root:
+
+```sh
+npx markdownlint-cli2
+make -C tools test
+python3 targets/uno-q/tests/test_analysis.py
+python3 -c 'import ast,sys; [ast.parse(open(p, encoding="utf-8").read(), p) for p in sys.argv[1:]]' \
+  targets/uno-q/host/analyze.py targets/uno-q/host/capture.py \
+  targets/uno-q/target/suspend.py targets/uno-q/firmware/pico2/main.py
+```
+
+The byte-identity check needs the archive: compare `shasum -a 256` of each unpacked file with `git cat-file blob <import-commit>:targets/uno-q/<path> | shasum -a 256`.

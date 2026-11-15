@@ -6,10 +6,19 @@ the Arduino UNO Q. `SPEC.md` states the requirements, `docs/IMPLEMENTATION_PLAN.
 orders the work, and `docs/VALIDATION.md` is the dated record of what was
 checked and what was not. Update all three in the change that affects them.
 
-**Nothing has been measured.** The first experiment is an archive that is not
-in the tree yet (issue #1). Never write a power, timing or wake figure into
-this repository without the trace that produced it, and label datasheet,
-upstream and default values as candidates.
+**Nothing has been measured.** The first experiment is in `targets/uno-q/`,
+imported verbatim from the UNO Q Power Lab archive, revision 0.1 (issue #1,
+D25). The archive states that no physical test was performed in creating it.
+Never write a power, timing or wake figure into this repository without the
+trace that produced it, and label datasheet, upstream and default values as
+candidates.
+
+**One directory per device under test**, under `targets/`; a second device is
+a sibling of `targets/uno-q/`. `targets/uno-q/PROCEDURE.md` is the archive's
+README, renamed and otherwise as received: it is the build and test
+procedure, and its relative paths resolve from `targets/uno-q/`. Change an
+imported file only under an issue that says why, so the change reads as a
+diff against what was received.
 
 **Created from the [benchseed](https://github.com/jasoneplumb/benchseed)
 template, and not a template itself.** Everything below "Quality Gate" about
@@ -28,10 +37,16 @@ bench directory shared across projects.
 ```bash
 npx markdownlint-cli2   # ci job
 make -C tools test      # ci job — smoke-harness self-test + verbatim-capture parse
+python3 targets/uno-q/tests/test_analysis.py   # ci job — the analyzer's synthetic tests
 ```
 
+The third needs no board and no pyserial. `host/capture.py` does need
+pyserial (`targets/uno-q/host/requirements.txt`) and a recorder, and is not
+run in CI.
+
 **CI does not build the firmware** (docs/DECISIONS.md D6). A green run means
-the markdown is clean and the harness's host tests pass — nothing more. The
+the markdown is clean, the harness's host tests pass and the analyzer's
+synthetic tests pass — nothing more. The
 cross-build with a cached SDK on a hosted runner is deferred work, not an
 oversight.
 

@@ -523,3 +523,29 @@ assumes otherwise will read a powered-down board as a broken one.
 The gate's refusal was the right shape throughout: it named the missing
 descriptor, listed what *was* attached, and exited non-zero rather than hanging
 on a port that would never appear. Structured failure earned its keep.
+
+## D24 — edge-power-lab is created from benchseed and keeps its bench as received (2026-11-15)
+
+This repository was created with `gh repo create edge-power-lab --template
+jasoneplumb/benchseed --private` from benchseed `c57e56c`. D1 to D23 above are
+benchseed's and are kept verbatim, because the board profiles cite them by
+number.
+
+What changed at inception:
+
+- README and CLAUDE.md are re-identified. Left verbatim they would call this
+  repository a template, which it is not.
+- The documentation set and the workflows follow visual-analytics-toolkit:
+  `SPEC.md` with requirement and acceptance IDs, `CHANGELOG.md`,
+  `docs/IMPLEMENTATION_PLAN.md`, `docs/VALIDATION.md`, one `ci` job, and the
+  label-triggered review with its concurrency group on the job. The dispatch
+  path that reviewed a pinned commit is removed; it served a benchloop protocol
+  nothing here uses.
+- Markdown lint stays in CI. visual-analytics-toolkit has none; removing a
+  gate this repository already had was not part of adopting its style.
+
+What did not change: `app/`, `bridge/`, `boards/`, `tools/`, `LICENSE` and
+`NOTICE`. The first experiment (issue #1) measures an Arduino UNO Q with a
+Pico 2 and uses none of the ESP32 bench. Whether those boards become devices
+under test, the tooling is kept as practice, or it is all removed is issue #2
+and is **not decided here**. The license is likewise inherited and undecided.

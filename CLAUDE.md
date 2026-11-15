@@ -1,18 +1,33 @@
-# benchseed — Project Instructions
+# edge-power-lab — Project Instructions
 
-Private GitHub **template** repository: bench knowledge from
-[benchloop](https://github.com/jasoneplumb/benchloop) captured once as board
-profiles, so follow-on ESP32 projects start in one sitting instead of
-re-deriving it. The claim is verified by descendants, not by committed
-evidence — keep the ceremony out.
+Private repository: whole-board DC energy and wake behaviour of edge devices,
+measured by an instrument separate from the device under test. First target:
+the Arduino UNO Q. `SPEC.md` states the requirements, `docs/IMPLEMENTATION_PLAN.md`
+orders the work, and `docs/VALIDATION.md` is the dated record of what was
+checked and what was not. Update all three in the change that affects them.
+
+**Nothing has been measured.** The first experiment is an archive that is not
+in the tree yet (issue #1). Never write a power, timing or wake figure into
+this repository without the trace that produced it, and label datasheet,
+upstream and default values as candidates.
+
+**Created from the [benchseed](https://github.com/jasoneplumb/benchseed)
+template, and not a template itself.** Everything below "Quality Gate" about
+ESP32 boards, Zephyr, board profiles and `bridge/` is inherited and kept as
+received until issue #2 decides what it is for here. Two things inherited
+from benchseed must not be renamed (the precedent is D22 in `h201`'s own
+decisions file, not D22 here): the
+`"benchseed: "` console prefix, which is the wire protocol the verbatim
+captures in `tools/testdata/` contain, and `~/benchseed-flash-backup/`, a real
+bench directory shared across projects.
 
 ## Quality Gate
 
 **Enforced in CI** on every PR:
 
 ```bash
-npx markdownlint-cli2   # docs job
-make -C tools test      # tools job — smoke-harness self-test + verbatim-capture parse
+npx markdownlint-cli2   # ci job
+make -C tools test      # ci job — smoke-harness self-test + verbatim-capture parse
 ```
 
 **CI does not build the firmware** (docs/DECISIONS.md D6). A green run means
@@ -205,7 +220,7 @@ same change.
 - Default branch: `mainline`. Branch prefixes: `feature/`, `fix/`,
   `refactor/`, `docs/`, `test/`. Conventional commits:
   `<type>(<scope>): <description>`.
-- **GitHub repo: Private, marked as a template.** Descendants are created
-  with `gh repo create <name> --template jasoneplumb/benchseed --private`.
+- **GitHub repo: Private. Not a template.**
+- Create a GitHub issue before starting work, and check for duplicates first.
 - Add the `review-requested` label to PRs as a separate step after creation
   to trigger Claude review.

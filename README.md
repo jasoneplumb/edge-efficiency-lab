@@ -1,80 +1,45 @@
-# benchseed
+# Edge Power Lab
+Whole-board DC energy and wake behavior of edge devices, measured by an instrument that is separate from the device under test. The first target is the Arduino UNO Q.
 
-> A proven bench, distilled to a starting point.
+## Status
+Inception, 2026-11-15. Nothing has been measured, and no hardware has been built.
 
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Zephyr](https://img.shields.io/badge/RTOS-Zephyr-blue.svg)](https://zephyrproject.org)
-[![Targets](https://img.shields.io/badge/target-ESP32--C3%20%7C%20ESP32--S2%20%7C%20ESP32--S3%20%7C%20ESP32--H2-grey.svg)](boards)
-[![Template](https://img.shields.io/badge/GitHub-template-green.svg)](https://github.com/new?template_owner=jasoneplumb&template_name=benchseed)
+The first experiment asks whether the UNO Q's STM32U585 keeps running while its Qualcomm QRB2210 is in deep suspend, whether the STM32 can wake Linux through a GPIO, and what the board draws in each state. It exists as an archive, UNO Q Power Lab revision 0.1 (2026-11-14), which is not in this repository yet ([#1](https://github.com/jasoneplumb/edge-power-lab/issues/1)). [SPEC.md](SPEC.md) states what the lab must do, [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) orders the work, and [docs/VALIDATION.md](docs/VALIDATION.md) records what has been checked and what has not.
 
-Private GitHub **template** repository for ESP32 projects on this bench.
-Descended from [benchloop](https://github.com/jasoneplumb/benchloop), which
-proved an agentic hardware loop and was archived with its evidence; benchseed
-carries forward what that bench taught — toolchain pins, per-board serial
-discipline, flash recipes, structured-failure output — without the
-demonstration apparatus that proved it.
+The repository was created from the [benchseed](https://github.com/jasoneplumb/benchseed) template and still carries its ESP32 and Zephyr bench: firmware in `app/` and `bridge/`, five board profiles in `boards/`, and the smoke harness in `tools/`. The first experiment uses none of it. What it is for here is undecided ([#2](https://github.com/jasoneplumb/edge-power-lab/issues/2)); until then it is kept as received.
 
-## The claim
-
-A new ESP32 project goes from `gh repo create --template` to agent-authored
-firmware running on the board **in one sitting**, because every fact the bench
-already ruled on is recorded in a board profile instead of being re-derived.
-
-This claim needs no committed evidence: it is verified intrinsically by the
-first follow-on project. Either the sitting suffices or it does not.
-
-## Quickstart
-
-```bash
-gh repo create <name> --template jasoneplumb/benchseed --private --clone
-cd <name>
-
-export PATH="$HOME/zephyrproject/.venv/bin:$PATH"
-export ZEPHYR_BASE=$HOME/zephyrproject/zephyr
-export ZEPHYR_TOOLCHAIN_VARIANT=zephyr
-export ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk-0.17.4
-
-west build -p always -b esp32c3_devkitm app -d /tmp/<name>-app
+## Run
+```sh
+npx markdownlint-cli2   # documentation lint
+make -C tools test      # inherited smoke harness: self-test, then recorded board captures
 ```
 
-Then flash per the board's recipe in `boards/<profile>/RECIPE.md`.
+Both run in CI on every pull request and need no hardware. There is nothing else to run until the archive is imported.
 
-## Board profiles
+## The first experiment
+A regulated 5 V supply feeds the UNO Q through a 10 mΩ shunt. An INA228 on that shunt is read at 100 Hz by a Raspberry Pi Pico 2, which is powered from the host, not from the UNO Q. The Pico also watches three of the STM32's pins (a heartbeat, a boot marker and the wake output) and stamps every sample, edge and operator mark with its own clock. The host records that stream as one JSON record per line and integrates energy between two named marks.
 
-| Profile | Status | Unattended flash |
+The wake pulse reaches Linux through the UNO Q's VOL_DOWN input on the JCTL connector, pulled low by a transistor. A selector chooses who drives that transistor: the Pico, which tests Linux wake on its own, or the STM32, which tests whether the microcontroller kept running through the suspend. Comparing the two separates a Linux wake failure from a stopped microcontroller.
+
+| Phase | Question | Issue |
 | --- | --- | --- |
-| `esp32c3_devkitm` | proven — bench-validated by `tools/smoke.py` | yes — esptool via on-die USB-Serial-JTAG |
-| `adafruit_feather_esp32s2_tft` | proven — console read through a C3 running `bridge/`; the board itself has no USB presence at all under the pinned Zephyr, so its console is `uart1` and never the USB cable | via ROM downloader; entry is automatic only while flash is empty/invalid (BOOT-hold otherwise, attended) |
-| `esp32h2_devkitm` | proven — bench-validated by `tools/smoke.py`. Board on the bench is a Waveshare ESP32-H2-Zero; console over on-die USB-Serial-JTAG. **Shares the C3's `303a:1001` descriptor**, so both profiles pin a serial (D19), and its DTR/RTS behaviour inverts the C3's (D20) | yes — esptool resets a running app into download mode, no button press |
-| `esp32s3_devkitm` | unproven — host half only (D10): toolchain and cross-build measured, no board has been on the bench | not established |
-| `m5stack_cores3` | proven — bench-validated by `tools/smoke.py` (D23). Board on the bench is an M5Stack CoreS3. The only profile here needing **no console overlay**, because upstream already chooses and enables `usb_serial`. Its DTR/RTS behaviour inverts the C3's and matches the H2's (D20), and it shares the same `303a:1001` descriptor, so it pins a serial (D19) | yes — esptool enters download mode on a running app with no button press, and west's hard reset actually works, so the flash is **one command** |
+| 1 | What does the board draw idle and suspended, and does an external pulse wake it? | [#11](https://github.com/jasoneplumb/edge-power-lab/issues/11) |
+| 2 | Does the STM32 keep running through the suspend, and can it wake Linux itself? | [#12](https://github.com/jasoneplumb/edge-power-lab/issues/12) |
+| 3 | How often does it work, over 10 and then 100 cycles, and what do the controls show? | [#13](https://github.com/jasoneplumb/edge-power-lab/issues/13) |
 
-A profile is `boards/<profile>/FACTS.md` (measured, not assumed) plus
-`RECIPE.md` (how to flash and reach the console). The devicetree overlay and
-board-specific Kconfig live in `app/boards/`, where Zephyr applies them
-automatically. Whether flash is unattended is a **recorded property** of each
-profile, not a requirement of the template.
+## What a result means here
+- A number is measured on this bench or it is labelled a candidate. Datasheet values, upstream device trees and the archive's own defaults are candidates.
+- The analyzer reports the energy it covered and never fills in missing samples. A window with a gap, a saturated sample or an error record is a failed measurement, not an approximate one.
+- A suspend that returns at once is a failure, not a sleep baseline. A requested state that the image does not offer is reported, never replaced by another.
+- This is input power at the 5 V pin. Regulators and peripherals are included, and no internal rail is isolated.
+- A negative result is a result.
 
-## `bridge/` — reading a board the host cannot reach
+## Limitations
+The measurement is 100 Hz polling, so it supports energy over seconds, not sub-millisecond transients or true peak current. Trials are started by an operator; unattended cycling waits on a proven recovery path ([#14](https://github.com/jasoneplumb/edge-power-lab/issues/14)). The UNO Q is not modified, and no PMIC register is written.
 
-A board with no console the host can see is read through another board, not
-marked unobservable. `bridge/` is bench instrument firmware, not application
-firmware: built for the C3, it forwards every byte arriving on `uart0` out the
-USB-Serial-JTAG console verbatim — interpreting nothing, so a capture taken
-through it stays a verbatim capture of the target — and announces itself once
-at boot with a `"bridge: "` line. That line is what localizes a fault: present
-with no target output means the target or the wire; absent means the bridge.
-
-This is how the S2 profile earns `proven`. The cost is that a C3 carrying
-`bridge/` is not an app board while it does so — its own gate stays red until
-`app` is reflashed, and a bench with one C3 can read the target or gate the
-C3, not both.
-
-## What this is not
-
-- Not benchloop. No RFCs, no evidence directories, no coverage protocol, no
-  self-hosted runner. Decisions land in [docs/DECISIONS.md](docs/DECISIONS.md).
-- Not a claim about hardware behaviour. The template firmware proves boot and
-  console reachability, nothing more.
-- Not board-agnostic. The bench (Intel Mac x86_64) pins the toolchain, and
-  every profile is measured on this bench.
+## Documents
+- [SPEC.md](SPEC.md): requirements, contracts, invariants and acceptance criteria.
+- [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md): what is done, what is next, and the open decisions.
+- [docs/VALIDATION.md](docs/VALIDATION.md): dated record of what was checked, how, and what was not.
+- [docs/DECISIONS.md](docs/DECISIONS.md): append-only decisions, D1 to D23 inherited from benchseed.
+- [CHANGELOG.md](CHANGELOG.md).

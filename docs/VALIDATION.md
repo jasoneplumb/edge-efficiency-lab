@@ -22,11 +22,167 @@ Inception, and the import of the first experiment the same day (issue #1). This 
 - `host/capture.py` and `target/suspend.py`: **NOT RUN**. One needs a serial port, the other a Linux target and root.
 - `firmware/uno_q_wake/uno_q_wake.ino`: **NOT COMPILED**. No Arduino core for the UNO Q was used.
 - `firmware/pico2/main.py`: **NOT RUN** on a Pico 2.
-- Register constants: the procedure's `ADC_CONFIG = 0x3B40` and the firmware's `(3 << 12) | (5 << 9) | (5 << 6)` are the same number. Neither has been checked against the INA228 datasheet (issue #6).
+- Register constants: the procedure's `ADC_CONFIG = 0x3B40` and the firmware's `(3 << 12) | (5 << 9) | (5 << 6)` are the same number. Both are checked against the INA228 datasheet below (issue #6).
 - Defect, reproduced again from the tree: one `parse_error` record anywhere in a trace makes `valid_energy` false for every window. 301 clean synthetic samples, window 1 s to 2 s, gave `valid_energy = True`, `error_records = 0`; the same samples plus one such record gave `valid_energy = False`, `error_records = 1` (issue #3). Not fixed here.
 - Defect, found by reading and **not reproduced**: after a serial failure the recorder stops writing but keeps waiting for operator input (issue #4). Not fixed here.
-- Not checked: the wiring CSV against the SVG and the procedure, and every fact the procedure cites about the UNO Q, the INA228, the Linux device tree and the Arduino tooling (issue #6). The SVG and CSV are imported as received.
-- Not checked: that the procedure's external links resolve.
+- The wiring CSV against the SVG and the procedure, and the facts the procedure cites about the UNO Q, the INA228, the Linux device tree and the Arduino tooling: read and recorded under "Cited facts against their sources" below (issue #6). The SVG and CSV are still as received.
+- The procedure's eight external links: all returned HTTP 200 on 2026-11-15. Six were read; the two that were only fetched are named below.
+
+## Cited facts against their sources (issue #6)
+
+Read on 2026-11-15. Nothing here is a measurement: every row is what a published document says, which makes it a **candidate** for this bench, not a fact about the board on it. "CONFIRMED" below means only that the source, as fetched, says what the procedure says it does. No file under `targets/uno-q/` was changed.
+
+Each source was fetched with `curl` to a new scratch directory outside the repository. PDFs were read with `pdftotext -layout` (poppler) and, for drawings, by rendering the page with `pdftoppm` and reading the image. A net or pin read from a rendered drawing is marked *(drawing)*: it was read by eye from the image, not extracted as text, and is the least certain kind of reading here.
+
+### Sources as fetched
+
+| # | Source | Revision the document states | SHA-256 of the bytes fetched |
+| --- | --- | --- | --- |
+| S1 | Arduino, "UNO Q Power Specifications", <https://docs.arduino.cc/tutorials/uno-q/power-specification/> | No revision on the page. Its page data gives the last source commit as 2026-09-25T13:16:24+02:00 | `1d92570573fb3e847591da9bedcbe607b5a2e49c15b43e7345c5d5266ae3ad85` (page data JSON) |
+| S2 | Arduino, UNO Q full pinout, <https://docs.arduino.cc/resources/pinouts/ABX00162-full-pinout.pdf> | "SKU code: ABX00162-ABX00173", "Last update: 17 Feb, 2026", 4 pages | `c4cd57bf718939eb2659b7e4ce5523c070c2a9f85c06009ad56964286fc81153` |
+| S3 | Arduino, UNO Q schematics, <https://docs.arduino.cc/resources/schematics/ABX00162-schematics.pdf> | 49 pages; "Version:" is blank on every sheet. PDF title `IMOLA_DVTC_WNC_BB_20250930`, PDF modification date 2026-11-03. **Two schematic sets in one file**, see below | `73cd3df385fb97083a5b652fa566e4adcdd0da9d85c59af386e94168725a8fb3` |
+| S4 | TI, INA228 datasheet, <https://www.ti.com/lit/ds/symlink/ina228.pdf> | "SLYS021A – JANUARY 2021 – REVISED MAY 2022", 48 pages | `a138d39eeee04f8388426fed204c2f4012e75d36e95b60b0751ef003cd277447` |
+| S5 | Linux, `arch/arm64/boot/dts/qcom/qrb2210-arduino-imola.dts` at commit `146cc263e457ff6055fe7829e4f4f4b0b5d5dd86`, from linux.googlesource.com (the URL in the procedure, with `?format=TEXT`) | The commit hash is the revision. 565 lines, "Copyright (c) 2025, Arduino SRL" | `8fbb9b17821efade3dabc79465b5dbc21c20b2a9b04b79d50c874b5a9b3ebcca` (base64 as served) |
+| S6 | Arduino forum topic 1447600 (the URL in the procedure, with `.json`) | Created 2026-06-08, 8 posts; post 3 is by a user titled "Arduino Team", dated 2026-06-11, unedited | `29a7dc56b5cfbe926411d626575f647558a10718327219c0d3af71176700cf3e` |
+| S7 | `arduino/ArduinoCore-zephyr`, `boards.txt`, `platform.txt`, `README.md`, `loader/main.c` and the UNO Q variant overlay, from raw.githubusercontent.com | Commit `0e2f265190d9fc4166a467215129e1ea29e3f1dd`, the head of `main` when read (committed 2026-11-03). **Not cited by the procedure**; read because the procedure names no source for its tooling facts | `066f80cafbea6fc2bf389bd1b7ef8a566f721f5b800649dfdca18a8e48bda00a` (`boards.txt`) |
+| S8 | Raspberry Pi, "Raspberry Pi Pico Pinout, for Raspberry Pi Pico 1 and Raspberry Pi Pico 2", <https://datasheets.raspberrypi.com/pico/Pico-2-Pinout.pdf> | No revision; PDF created 2024-08-08. **Not cited by the procedure**; read for the CSV's physical pin numbers | `096c585ec87c0fe1473ffb110fdccd39ca5ca508f08bf26f842d99fdbc365c45` |
+
+Fetched but **not read**: <https://docs.kernel.org/admin-guide/pm/sleep-states.html> and <https://micropython.org/download/RPI_PICO2/> (procedure references 7 and 8). Both returned HTTP 200. Issue #6 lists no fact to check against either.
+
+The schematic file S3 holds two complete sets, both with "ID: ABX00162" in the title block:
+
+- **Set A**: PDF pages 1 to 24, numbered "Sheet 2 of 25" to "Sheet 25 of 25", dated 30/09/2025. Its "IO" sheet is PDF page 20, the page the procedure cites.
+- **Set B**: PDF pages 25 to 48, numbered "Sheet 1 of 24" to "Sheet 24 of 24", dated 01/10/2025. Its "IO" sheet is PDF page 44.
+
+The file does not say which set describes which board. The two sets agree on everything read here except the net on the 5 V header pin, below.
+
+### Arduino UNO Q
+
+| Fact in the procedure | What the source says | Result |
+| --- | --- | --- |
+| The JANALOG 5 V pin is a power input | S1, "Input Power" table: "5 V Pin \| 5 V \| ≥ 3 A \| JANALOG", and: "A regulated external 5 V DC source can also be used to supply power to the board via the 5 V pin on the JANALOG header." | CONFIRMED by S1. **S2 disagrees in its labelling**: the same header pin is drawn "+5V" with the "OUT" tag, which its legend defines as "Power Output"; only "VIN" carries "IN" ("+7-24 VDC") |
+| "USB-C VBUS and the 5 V pin are connected power paths" | S1: "JANALOG (A3) provides PWR_3P3V (3.3 V) and also carries 5V_USB_VBUS (5 V) as a power pin", and "5V_USB_VBUS (5 V) on these headers is a pass-through 5 V bus from the input path and the VBUS back-drive switch." S3 *(drawing)*: connector JUSB1's four VBUS pins are on net `5V_USB_VBUS` in both sets. JANALOG1 pin 5 is on **`5V_SYS` in set A** (PDF page 20) and on **`5V_USB_VBUS` in set B** (PDF page 44). On both "DC / DC" sheets (PDF pages 22 and 46), D2801 (SX34) runs from `5V_USB_VBUS` to `5V_SYS`, D2803 (SX34) from `5V_BUCK_OUT` to `5V_SYS`, and Q2801 (PJA3413) sits between `5V_SYS` and `USB_VBUS_IN` | **CANDIDATE, sources disagree.** Connected in both sets, but not in the same way: in set B the pin is the USB-C VBUS net itself, upstream of a Schottky diode; in set A it is the system bus downstream of that diode. Which the board on the bench is has to be measured (#18) |
+| JCTL is a 1.8 V domain with a 2.1 V absolute maximum | S1, "Pin-Level Power Tolerances" table: "Processor I/O - JMEDIA, JMISC, JCTL \| 1.8 V \| 2.1 V", and: "Use only 1.8 V logic on these pins, with an absolute maximum of 2.1 V at the pin." S2: "WARNING JCTL pins are 1.8V logic only" | CONFIRMED |
+| VOL_DOWN on JCTL is GPIO36 | S2, JCTL block: "VOL_DOWN" beside "GPIO_36" (and "VOL_UP" beside "GPIO_96"). S3 *(drawing)*, "QRB2210 - GPIO" sheet (PDF page 9): `VOLUME_DOWN_N` through R1321 (0 Ω) to `VOLUME_DOWN_R` at ball AD2, "GPIO_36"; `VOLUME_UP_N` at ball AH30, "GPIO_96" | CONFIRMED |
+| Which physical JCTL pin VOL_DOWN is, in mating orientation | S3 *(drawing)*, both IO sheets: JCTL1 is "M 2.54 2x5", part "P302V-2X5-ST2-RT". Pin 1 GND, **pin 3 `VOLUME_DOWN_N`**, pin 5 `VOLUME_UP_N`, pin 7 GND, pin 9 `VREG_L15A_1P8V`; pin 2 `FORCED_USB_BOOT_N`, pin 4 `SOC_UART_TX_SE4`, pin 6 `SOC_UART_RX_SE4`, pin 8 `PM_RESIN_N`, pin 10 `VBUS_POWER_SWITCH_DISABLE_N`. S2 draws the same ten signals in the same adjacency (VOL_DOWN opposite SOC_SE4_TX, between VOL_UP and a GND) but prints no pin numbers for JCTL | **CANDIDATE: schematic pin 3.** Neither document marks pin 1 on the physical header in a way this reading could tie to the board. **OPEN for the operator**: identify the pin on the board in mating orientation with a DMM (ground on pins 1 and 7, 1.8 V on pin 9 with the board awake) before anything is connected. Not done here and cannot be |
+| D2, D3, D4, D5 are PB3, PB0, PA12, PA11 | S2: "D2 \| PB3", "~D3 \| PB0", "D4 \| PA12", "~D5 \| PA11". S3 *(drawing)*, JDIGITAL1: pin 3 `MCU_JTAG_SWO_PB3`, pin 4 `MCU_PB0`, pin 5 `MCU_PA12`, pin 6 `MCU_PA11`. S7, variant overlay `digital-pin-gpios`: "D2 - PB3", "D3 - PB0", "D4 - PA12", "D5 - PA11" | CONFIRMED by three sources |
+| D2 to D5 are 3.3 V | S1: "Maker I/O - JDIGITAL, JANALOG \| 3.3 V \| 3.6 V" and "MCU banks (JDIGITAL, JANALOG, QWIIC, JSPI) operate at 3.3 V". S2: "WARNING All MCU GPIOs are 3.3 V logic and 5 V tolerant, except A0 and A1 (not 5 V tolerant)." | CONFIRMED |
+
+Found while reading, not asked for by the procedure, and all **candidates**:
+
+- **A link from the wake line to the PMIC's reset input.** S3 *(drawing)*, "PM4125 - HK" sheet, both sets (PDF pages 3 and 27): `VOLUME_DOWN_N` connects through R708 (0 Ω) to the PM4125 `RESIN_N` pin (N9), annotated "Used for generating a stage 2 and/or stage 3 reset"; the same pin goes to `PM_RESIN_N`, JCTL pin 8. R708 is drawn with a red stroke through it in both sets. The file has no legend for that mark; the usual meaning is "not fitted", and that is an assumption. The IO sheet of set A carries the note "RESIN_N not defind" (sic) over JCTL. If R708 were fitted, pulling VOL_DOWN low would also assert the PMIC's reset input. To be ruled out on the board before Q1 is connected (#18).
+- **The pad's bias.** S5 configures `gpio36` and `gpio96` with `bias-pull-up` and `output-disable`. No pull-up on `VOLUME_DOWN_N` was found on the three S3 sheets read (GPIO, HK, IO), where the net has only an ESD diode (D26001) and a test point; a text search of all 49 pages finds the net name on those three sheets of each set only, and its off-sheet references name no others. So the procedure's "the board's own input bias should hold it high" rests, as far as these sources go, on the pad's internal pull-up as the kernel configures it. Whether that bias holds in suspend is exactly what the procedure says is unverified.
+- **Neighbours of the wake pin.** By S2 and S3 the pins beside and opposite VOL_DOWN are a ground, VOL_UP (the other wake-capable key) and the SoC's debug UART TX. The procedure's warning names "power/reset/USB boot pins"; those are on the same ten-pin header (pins 9, 8, 2 and 10) but not adjacent to pin 3.
+- **The microcontroller is reset when Linux reboots or shuts down, per Arduino.** S6, post 3 ("Arduino Team"): "Is the MCU reset when the MPU reboots?" "Yes."; on shutdown: "Yes, in that it will reset the STM32U585."; on whether the MCU clock or power is affected by Linux suspend: "Not that I am aware of." This agrees with the procedure's "Do not assume a Linux shutdown preserves MCU execution" and leaves the suspend question to measurement (#12).
+- **Supply limits.** S1's "Recommended Operating Conditions" give the USB-C input `VBUS_USBC` as 4.5 V minimum, 5.0 V typical, 5.5 V maximum. It gives no separate figure for the 5 V header pin. The procedure's 4.75 V at the board is its own "conservative test criterion", not a figure from S1.
+
+### Linux device tree
+
+S5, at commit `146cc263`, quoted in full for the node (the source's tabs are shown as spaces):
+
+```dts
+gpio-keys {
+    compatible = "gpio-keys";
+    label = "gpio-keys";
+    pinctrl-0 = <&key_volp_n>, <&key_vold_n>;
+    pinctrl-names = "default";
+
+    key-volume-up {
+        label = "Volume Up";
+        linux,code = <KEY_VOLUMEUP>;
+        gpios = <&tlmm 96 GPIO_ACTIVE_LOW>;
+        debounce-interval = <15>;
+        linux,can-disable;
+        wakeup-source;
+    };
+
+    key-volume-down {
+        label = "Volume Down";
+        linux,code = <KEY_VOLUMEDOWN>;
+        gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
+        debounce-interval = <15>;
+        linux,can-disable;
+        wakeup-source;
+    };
+};
+```
+
+- GPIO36 and GPIO96 are declared active-low `gpio-keys` with `wakeup-source`: **CONFIRMED** for this commit.
+- Also there: `debounce-interval = <15>` (milliseconds in the gpio-keys binding; the binding was not read here), against which the procedure's 200 ms pulse is long, and `linux,can-disable`.
+- Whether the image installed on the board matches is **NOT READ here**. It is measured on the board (#10).
+
+### TI INA228, SLYS021A
+
+All from S4. The procedure cites tables 7-5, 7-6, 7-9, 7-10 and 7-16; the two identity registers are in tables 7-23 and 7-24, which it does not cite.
+
+| Fact | What SLYS021A says | Result |
+| --- | --- | --- |
+| `CONFIG = 0x0010` selects ±40.96 mV | Table 7-5, bit 4 ADCRANGE: "Shunt full scale range selection across IN+ and IN–. 0h = ±163.84 mV 1h = ± 40.96 mV". `0x0010` sets bit 4 and nothing else; bits 3-0 are "Reserved. Always reads 0", so the firmware's read-back comparison with `0x0010` is consistent | CONFIRMED |
+| `ADC_CONFIG = 0x3B40` is triggered bus and shunt, 1052 µs each, no averaging | Table 7-6. `0x3B40` is MODE (15-12) = 3h, "Triggered shunt voltage and bus voltage, single shot"; VBUSCT (11-9) = 5h, "1052 µs"; VSHCT (8-6) = 5h, "1052 µs"; VTCT (5-3) = 0h, "50 µs", which applies to the temperature conversion mode 3h does not make; AVG (2-0) = 0h, "1" | CONFIRMED |
+| Shunt LSB 78.125 nV in that range | Table 7-9, VSHUNT bits 23-4: "Two's complement value. Conversion factor: 312.5 nV/LSB when ADCRANGE = 0, 78.125 nV/LSB when ADCRANGE = 1"; bits 3-0 reserved | CONFIRMED, and with it the firmware's `>> 4` and 20-bit sign extension |
+| Bus LSB 195.3125 µV | Table 7-10, VBUS bits 23-4: "Bus voltage output. Two's complement value, however always positive. Conversion factor: 195.3125 µV/LSB" | CONFIRMED |
+| Conversion-ready is bit 1 of `DIAG_ALRT` (0x0B) | Table 7-3: "Bh DIAG_ALRT". Table 7-16, bit 1 CNVRF: "This bit is set to 1 if the conversion is completed." | CONFIRMED |
+| Manufacturer ID `0x5449` | Table 7-3: "3Eh MANUFACTURER_ID". Table 7-23, bits 15-0 MANFID, reset "5449h": "Reads back TI in ASCII." | CONFIRMED |
+| Device ID `0x228` | Table 7-3: "3Fh DEVICE_ID". Table 7-24: bits 15-4 DIEID, reset "228h"; bits 3-0 REV_ID, reset "1h". The firmware compares `>> 4` with `0x228`, which ignores REV_ID | CONFIRMED |
+
+Read alongside, because the firmware depends on them:
+
+- The firmware reads `DIAG_ALRT` before each trigger "to clear stale conversion-ready indication". Section 7.3.4 of S4, "High-Precision Delta-Sigma ADC": "The Conversion Ready flag (CNVRF) clears under these conditions: Writing to the ADC_CONFIG register (except for selecting shutdown mode); or Reading the DIAG_ALRT Register". Consistent. Table 7-16 words it more narrowly ("When ALATCH =1 this bit is cleared by reading this register or starting a new triggered conversion"); the firmware leaves ALATCH at its reset value of 0, and either reading makes the trigger write clear the flag.
+- The same paragraph: "In triggered mode, the accumulation registers (ENERGY and CHARGE) are invalid, as the device does not keep track of elapsed time." Consistent with the procedure's statement that on-chip energy accumulation is not used.
+- `wr(0x00, 0x8000)` is RST, table 7-5 bit 15: "generates a system reset that is the same as power-on reset". `wr(0x01, 0x0000)` is MODE 0h, "Shutdown".
+- Address `0x40`: table 7-2, A1 = GND and A0 = GND give "1000000". It is the default only if the module straps both to ground.
+- Supply: "VS Operating supply range 2.7 5.5 V", so 3.3 V logic power from the Pico is inside the range.
+- Arithmetic only, from the figures above: 2^19 × 78.125 nV = 40.96 mV, so the firmware's saturation threshold of 524000 codes is 40.94 mV, just inside full scale; 3 A in 10 mΩ is 30 mV, inside ±40.96 mV; 3 A in 100 mΩ is 300 mV, outside both ranges.
+
+### Arduino tooling
+
+The procedure names no source for these. S7 is the core's own repository, read at the commit above; S6 is a forum post by a user titled "Arduino Team".
+
+| Fact | What the source says | Result |
+| --- | --- | --- |
+| The FQBN `arduino:zephyr:unoq` | S7 `boards.txt`: the board ID is `unoq` ("unoq.name=Arduino UNO Q"). S7 `README.md`: "Arduino App Lab expects a hardcoded FQBN (`arduino:zephyr:unoq` for the UNO Q)" and an example "arduino-cli burn-bootloader -b arduino:zephyr:unoq -P jlink". S6: "arduino-cli compile --board-options wait_linux_boot:no --fqbn arduino:zephyr:unoq --upload" | CONFIRMED as the published name. The package index that defines the `arduino:zephyr` part for an installed core was **not read** |
+| The board option `wait_linux_boot:no` | S7 `boards.txt`: "menu.wait_linux_boot=Startup mode"; "unoq.menu.wait_linux_boot.yes=Wait for Linux", "unoq.menu.wait_linux_boot.no=Immediate", "unoq.menu.wait_linux_boot.no.build.boot_mode=immediate", "unoq.menu.wait_linux_boot.app=Wait for App" | CONFIRMED |
+| Immediate startup starts the sketch without Linux | S6: "Immediate (machine ID no): The sketch execution proceeds immediately on power on." S7 `platform.txt`: "build.zsk_args.startup-mode-immediate=-immediate", passed to `zephyr-sketch-tool`. S7 `loader/main.c`: the block that waits on the `mpu_booted` GPIO ("Start the bootanimation while waiting for the MPU to boot") runs only `if ((!sketch_valid) \|\| !(sketch_hdr->flags & SKETCH_FLAG_IMMEDIATE))` | CONFIRMED in the source at that commit. **CANDIDATE for the board**: the core release installed, and whether the heartbeat starts before Linux has booted, are measured in #9. The default is `build.boot_mode=wait` |
+
+### The wiring: CSV, SVG and procedure, row by row
+
+`hardware/connections.csv` has 18 rows and is named as authoritative. Each was compared with `hardware/wiring.svg` (its text labels and the endpoints of its drawn paths), with section 3 of the procedure, and with the pin numbers in the two firmware files. Pico physical pin numbers were compared with S8.
+
+| # | CSV row | SVG | Procedure | Firmware, S8 | Result |
+| ---: | --- | --- | --- | --- | --- |
+| 1 | 5 V supply positive → INA228 IN+ | power path, supply box to INA228 | 3.A.2 | n/a | AGREE |
+| 2 | INA228 IN− → UNO Q JANALOG 5V | power path to "JANALOG 5 V input" | 3.A.2 | n/a | AGREE |
+| 3 | Supply negative → UNO Q GND | ground path, supply box to UNO Q box | 3.A.2 | n/a | AGREE |
+| 4 | Pico 3V3 OUT (physical 36) → INA228 VCC | "3V3(OUT), GND"; one line labelled "3.3 V + I²C + GND" | 3.A.4 | S8: pin 36 is "3V3(OUT)" | AGREE |
+| 5 | Pico GND (physical 38 or 3) → INA228 GND and UNO GND | ground paths from the INA228, Pico and wake-circuit boxes to the common line | section 1, 3.A.4 | S8: pins 38 and 3 are "GND" | AGREE |
+| 6 | Pico GP4 (physical 6) → INA228 SDA | "GP4 SDA / GP5 SCL" | 3.A.4 | `sda=Pin(4)` on `I2C(0)`; S8: pin 6 is GP4, "I2C0 SDA" | AGREE |
+| 7 | Pico GP5 (physical 7) → INA228 SCL | as row 6 | 3.A.4 | `scl=Pin(5)`; S8: pin 7 is GP5, "I2C0 SCL" | AGREE |
+| 8 | Pico GP14 (physical 19) → Q2 gate, 100 kΩ pulldown | "GP14 → Q2 gate"; "Q2 gate ← GP14 + 100 kΩ to GND" | 3.B, Q2 | `arm = Pin(14, ...)`; S8: pin 19 is GP14 | AGREE |
+| 9 | Q2 drain → UNO Q D4 | path from "Q2 drain → UNO D4" to "D4: active-low arm input" | 3.B, Q2 | sketch `ARM=4`, `INPUT_PULLUP` | AGREE |
+| 10 | Q2 source → common GND | "Q2 source → GND" | 3.B, Q2 | n/a | AGREE |
+| 11 | Pico GP15 (physical 20) → selector A | "GP15 → selector A"; "Selector: A = GP15; B = D2" | 3.B, "A=GP15" | `external = Pin(15, ...)`; S8: pin 20 is GP15 | AGREE |
+| 12 | UNO Q D2 → selector B | path from "D2: MCU wake output" to the selector line | 3.B, "B=UNO D2" | sketch `WAKE=2` | AGREE |
+| 13 | Selector COM → Q1 gate, 100 kΩ pulldown | "COM → Q1 gate + 100 kΩ to GND" | 3.B, Q1 | n/a | AGREE |
+| 14 | Q1 drain → UNO Q JCTL VOL_DOWN GPIO36 | path from "Q1 drain → JCTL VOL_DOWN" to "JCTL VOL_DOWN / GPIO36" | 3.B, Q1 | n/a | AGREE |
+| 15 | Q1 source → common GND | "Q1 source → GND" | 3.B, Q1 | n/a | AGREE |
+| 16 | UNO Q D3 → 4.7 kΩ → Pico GP16 (physical 21), 100 kΩ pulldown | path from "D3: heartbeat output" to "GP16 ← D3 heartbeat" | 3.B | sketch `HEART=3`; `'heartbeat': Pin(16, Pin.IN)`; S8: pin 21 is GP16 | AGREE |
+| 17 | Selector COM → 4.7 kΩ → Pico GP17 (physical 22), 100 kΩ pulldown | path from the "COM → Q1 gate" line to "GP17 ← Q1 gate" | 3.B | `'wake': Pin(17, Pin.IN)`; S8: pin 22 is GP17 | AGREE (COM and the Q1 gate are one node) |
+| 18 | UNO Q D5 → 4.7 kΩ → Pico GP18 (physical 24), 100 kΩ pulldown | path from "D5: boot marker output" to "GP18 ← D5 boot" | 3.B | sketch `BOOT=5`; `'boot': Pin(18, Pin.IN)`; S8: pin 24 is GP18 | AGREE |
+
+No row of the CSV contradicts the SVG, the procedure or the firmware. The parts list's five 100 kΩ and three 4.7 kΩ resistors match rows 8, 13, 16, 17 and 18. What the comparison did find:
+
+- **A connection with no row (#19).** The procedure (3.A.2: "Ensure the module's VBUS input senses the load-side voltage (IN−), using its documented connection") and the SVG ("VBUS sense → load side") both name the INA228's bus-sense connection. The CSV has it only as a note on row 2 ("verify VBUS sense at load"), not as a From/To row. On a module that brings VBUS out as its own pin, a build from the CSV alone leaves it unconnected.
+- Resistors appear only in the Notes column or inside a To cell, never as endpoints. Every one is accounted for, so this is a matter of form.
+- The CSV names "UNO Q GND" and "UNO Q JANALOG 5V" without pin numbers. By S3 *(drawing)*, JANALOG1 is pin 1 `MCU_BOOT0`, 2 `PWR_3P3V`, 3 `MCU_NRST`, 4 `PWR_3P3V`, 5 the 5 V pin, 6 and 7 GND, 8 `DC_IN`, 9 to 14 analog; S2 draws the same order (BOOT, IOREF, RESET, +3V3, +5V, GND, GND, VIN, A0 to A5). The 5 V pin sits between a 3.3 V pin and a ground, two positions from the 7 to 24 V input. Candidate, to be confirmed with a DMM.
+- The procedure cites "connector sheet, PDF page 20". That is set A's IO sheet. Set B's is PDF page 44, and the two differ on the 5 V pin's net.
+
+### Open after this check
+
+- **Bench, operator, DMM**: the physical JCTL pin for VOL_DOWN in mating orientation. Candidate: schematic pin 3. Not done. It is a gate in #7; #18 uses the candidate pin numbers and does not settle them.
+- **Bench (#18)**: which net the JANALOG 5 V pin is on, and that VOL_DOWN is not tied to the PMIC reset input.
+- **Wiring list (#19)**: the bus-sense connection has no row.
+- **Not read**: the Arduino package index for the installed core; the gpio-keys binding; the STM32U585 datasheet (nothing here says what else PB3, PB0, PA12 and PA11 are connected to on the board beyond the net names quoted); procedure references 7 and 8.
+- **Measured elsewhere**: the installed image's device tree (#10), the startup mode on the board (#9), every voltage and bias named above (#7).
 
 ## This repository
 

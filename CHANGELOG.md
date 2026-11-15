@@ -9,6 +9,8 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 ### Added
 - `targets/uno-q/`: the UNO Q Power Lab archive, revision 0.1 (2026-11-14), imported verbatim, 10 files. The archive's `README.md` is `targets/uno-q/PROCEDURE.md`; nothing else is renamed and nothing is edited (#1)
 - The analyzer's three synthetic tests run in the `ci` job
+- `docs/VALIDATION.md`: the archive's cited facts checked against their sources, each quoted with its revision, hash and the date read, and the wiring CSV compared with the SVG and the procedure row by row. Nothing under `targets/uno-q/` is changed (#6)
+- Issues #18 and #19, found by that check: two DMM checks to make before wiring, and a connection missing from the wiring list
 - `docs/DECISIONS.md` D25: one directory per device under test, under `targets/`
 - `SPEC.md`: draft requirements, contracts, invariants and acceptance criteria, derived from the UNO Q Power Lab archive, revision 0.1
 - `docs/IMPLEMENTATION_PLAN.md` and `docs/VALIDATION.md`

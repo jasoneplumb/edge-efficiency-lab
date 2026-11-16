@@ -48,8 +48,9 @@ python3 -m unittest discover -s targets/uno-q/tests   # ci job — every test_*.
 None of the three needs a board or pyserial. The third runs every
 `test_*.py` in that directory: the analyzer on synthetic records, the
 recorder's trace writing against a fake serial port, `target/suspend.py`
-against a fake `/sys/power` and a fake clock, and `target/trial.py` against a
-fake `/sys` and a stand-in for `suspend.py`. `host/capture.py` itself needs
+against a fake `/sys/power` and a fake clock, `target/trial.py` against a
+fake `/sys` and a stand-in for `suspend.py`, and `target/snapshot.py` against
+a fake `/sys`, `/proc` and `/etc` (it has not run on a board). `host/capture.py` itself needs
 pyserial (`targets/uno-q/host/requirements.txt`) and a recorder; CI runs it
 only against stand-in `serial` modules: the one `test_capture_trace.py`
 installs, and `tests/fake_serial/`, which fails on request (issue #4).

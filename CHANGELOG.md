@@ -23,6 +23,7 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 - `targets/uno-q/target/trial.py`: one suspend trial recorded to disk, ending in one JSON verdict, with an optional reboot when the USB port is lost (`SPEC.md` REQ-017, `docs/DECISIONS.md` D28), and its tests
 - `targets/uno-q/trials/`: the compact records of the first ten suspend trials on a UNO Q, 2026-11-16, run without the fixture. s2idle resumed on an RTC alarm 5 times of 5 with a record; deep was refused 4 times of 4 (#28); the USB device port was lost every time (#27). No power figure
 - Issues #27 to #31: the lost USB port, deep suspend refused, the trial wrapper, the work that waits on the INA228, and wake trials without it
+- `targets/uno-q/target/snapshot.py`: the UNO Q's Linux-side configuration written as one JSON file, and a restore of the `mem_sleep` selection and the `power/wakeup` attributes from it, refused on another unit or another boot image (`SPEC.md` REQ-019, `docs/DECISIONS.md` D30). 33 tests against a fake `/sys`. It has not run on a board; the bench steps of #15 are open
 
 ### Fixed
 - `targets/uno-q/host/analyze.py`: a `parse_error` record is placed between the timed records written before and after it and counted only in windows that span overlaps. One corrupt line anywhere in a trace used to make `valid_energy` false for every window (#3)

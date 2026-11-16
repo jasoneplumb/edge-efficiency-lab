@@ -336,3 +336,36 @@ Checked 2026-11-15 with git 2.50.1, against the change that added the records (`
 - **Not covered: a failed `capture_end` that is not the last record**, as in two traces joined by hand. Only the last record is read. `capture.py` refuses to write to an existing file, so it does not produce one.
 - **Not changed**: on `quit` or a closed stdin the port is not drained (#23). The analyzer treats those endings as costing nothing; a record lost that way before a window's end mark would have to be a sample, which the sequence rule catches, or an event, which nothing catches.
 - The fix adds `ending(records, end)` to `host/analyze.py` and a `whole` argument to `report`, which `main()` sets. Nothing else in the file is changed.
+
+## The snapshot and restore script (issue #15, the tooling half)
+
+2026-11-16 UTC. `targets/uno-q/target/snapshot.py` and `targets/uno-q/tests/test_snapshot.py`, both new. **The script has run against the fake only.** It was not copied to a UNO Q, no adb command was run, and no board was attached while it was written or tested. Nothing below is a statement about what the board's `/sys` holds or what its kernel does with a write.
+
+- `python3 -m unittest discover -s targets/uno-q/tests`: **PASS**, 166 tests in nine files, the 133 before and these 33. Python 3.15.2, 3.14, 3.12, 3.11 and 3.9.6 on macOS.
+- **What stands in for the board**: a temporary directory as `/sys`, `/proc` and `/etc`, holding made-up values (serial numbers, an os-release, a kernel version line, three `power/wakeup` attributes, one link back up the tree). The fake moves the brackets when a state name is written to `mem_sleep`, and replaces a wakeup attribute's value when it is written. The device tree source is a fixed string: `dtc` is not run by any test.
+- **Snapshot, shown on the fake**: the file holds the unit, image, `/sys/power`, the three wakeup attributes and the device tree, and nothing is written to the tree. A `power/` directory with no `wakeup`, a `wakeup_count` file, a `wakeup/` directory, a file named `wakeup` outside `power/`, and a symbolic link back to `/sys/devices` are each left out. An existing output file is refused and is unchanged afterwards. A tree with no SoC serial number is refused and no file is written. Each of fourteen things that cannot be read is named alone in `missing`, the result is `ok: false` with exit status 1, and the file is still written.
+- **Restore, shown on the fake**: three changed settings are put back, each row carrying what was recorded, found, written and read afterwards, and a setting that already matches is not written. Refused with no write: a different SoC serial, a different device-tree serial, a different os-release, a different `/proc/version`, each alone; any of those the board no longer reports; an image the snapshot does not name; a missing, malformed or wrong-schema file; a file naming a path that is not a `power/wakeup` attribute under `devices/`; and a run without root that is not a dry run. A selection no longer offered is not written and nothing is selected in its place. A write that raises, a write the fake accepts and ignores, an attribute that is gone and a value the snapshot does not hold each leave `ok` false with the reason in the row, and the other settings are still put back. A changed kernel command line is reported and does not refuse (D30).
+- **Proving the tests can fail (D5)**: single-line mutations of `snapshot.py`, applied one at a time (for example opening the output with `'wb'`, dropping each refusal, comparing one identity field fewer, writing during a dry run, taking the written value as the value read afterwards, following links in the walk). The mutation script was run by hand and is not in the repository or in CI. Three runs:
+  - First run: 44 mutations, 40 caught, 4 survived. Two of the survivors were the two halves of one doubled check (an `exists()` test ahead of the exclusive open): either alone still refused. The `exists()` test was removed from the script and its mutation with it, leaving 43. The other two survivors (a file named `wakeup` outside `power/`; comparing the whole `mem_sleep` line where the selection is meant) each got a new assertion.
+  - Second run: the 43 remaining mutations, 43 caught.
+  - Third run, after the review fix below, which added one mutation: 44 mutations, 44 caught.
+- **Found in review, fixed**: a file under `suspend_stats` that exists and cannot be read was recorded as null without being named in `missing`. Each such file is now named, as each wakeup attribute already was, with a test case and the mutation counted in the third run above.
+- **Run by hand on the macOS host, which has no `/sys`**: `snapshot` exits 2 with `"refused": "unit-unreadable"`, and `restore` from a missing file exits 2 with `"refused": "snapshot-unreadable"`. No traceback, and no file written.
+- `npx markdownlint-cli2` and `make -C tools test`: **PASS**.
+
+**NOT PERFORMED**, and open in #15 for the operator:
+
+- Taking a snapshot of the unit with the script. The snapshot of 2026-11-15 was taken by hand over adb and is on the bench host; the script did not write it and has not been compared with it.
+- A restore on the board: change the settings, restore, compare with `--dry-run`.
+- Writing the saved STM32 flash image back, and confirming the reflash procedure for the stock Linux image.
+
+**Candidates in the script, none checked on the board:**
+
+- That `/sys/devices/soc0/serial_number` and the device tree's `serial-number` are where the unit's two serials are read. The issue's record names "soc0 serial" and "device-tree serial"; the paths are the kernel's usual ones.
+- That `dtc` is installed on the image. If it is not, the snapshot records why and names `device_tree.dts` in `missing`.
+- Where the boot firmware version is reported. The script reads `/chosen/u-boot,version` in the device tree and `/sys/class/dmi/id/bios_version`; a board with neither has `boot_firmware` in `missing`. Whether the UNO Q has either is not known here.
+- Where the image version is recorded, beyond `/etc/os-release`. `--also PATH` records any text file once its path is known.
+- That a wakeup attribute's path is the same from one boot to the next, and that the kernel accepts `enabled` and `disabled` written to each of the 18 the unit has.
+- The board revision. The script records the device tree's `model` and `compatible` and the files under `soc0`; whether any of them states the board revision is not known here.
+
+**Not in a snapshot, and not put back by a restore**: the STM32's flash and startup mode, the eMMC image, user data, the `arduino` account's password (changed on 2026-11-15, with the command to undo it in #15), and anything that needs a reboot or a reflash to change. The gate in #15 (no upload, no `/sys` write and no trial on a unit with no snapshot on file) is a rule for the operator: nothing in `trial.py` or `suspend.py` checks for a snapshot.

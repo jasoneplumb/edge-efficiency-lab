@@ -764,3 +764,53 @@ as costing nothing.
 written by `capture.py` against the fake serial module
 (`docs/VALIDATION.md`). That the recorder emits in time order is read from
 `firmware/pico2/main.py` and not measured.
+
+## D30 — what a snapshot holds, what a restore compares, and when each is refused (2026-11-16)
+
+Issue #15, the tooling half. `targets/uno-q/target/snapshot.py` writes the
+Linux-side configuration as one JSON file and restores the runtime settings
+in it. It follows `trial.py`: a `Target` class the tests stand in for, one
+JSON result, and no traceback for a refusal.
+
+**The unit is two serials, and the boot image is two files.** A restore is
+refused unless the SoC serial number and the device-tree serial number are
+the snapshot's, and `/etc/os-release` and `/proc/version` are too. A value
+missing on both sides is not evidence of sameness, so it refuses as well; the
+one exception is the device-tree serial, which a board may not have.
+
+**The kernel command line is compared and does not refuse.** It can carry
+`mem_sleep_default`, so a change in it matters and is in the report. Whether
+this board's command line is the same on every boot is not known, and a
+refusal on a field that varies would make the restore unusable. To be
+revisited once two boots' command lines have been compared on the bench.
+
+**A snapshot that lacks something is written and fails.** Everything the
+issue lists and the script could not read is named in `missing`, the result
+is `ok: false` and the exit status is 1. The file is kept, because a partial
+record taken before the first change is worth more than none. The exception
+is a board that reports no serial number: nothing is written, because a
+snapshot that names no unit could never be matched to one.
+
+**Read back, not written, is what counts.** A setting is restored when it
+reads as recorded afterwards. A write the kernel accepts and ignores is a
+failure. A selection that is no longer offered is not replaced by another.
+
+**The file does not choose where root writes.** A restore writes only to
+`power/mem_sleep` and to paths in the snapshot that are `power/wakeup`
+attributes under `devices/`. Any other path in the file refuses the whole
+restore.
+
+**Attributes that are not in the snapshot are listed and left alone.** A
+device that appeared since has no recorded value to put back, so it does not
+fail the restore.
+
+**Three exit statuses.** 0 is `ok`. 1 is an incomplete snapshot or a setting
+that does not match. 2 is a refusal, and a refusal means nothing was written.
+
+**Not decided here.** Whether `trial.py` should refuse to run on a unit with
+no snapshot on file; today that gate is the operator's. Where the boot
+firmware and image versions are read on this board, which the first snapshot
+taken on the bench will show.
+
+**Evidence and its limit.** A fake `/sys` in CI (`docs/VALIDATION.md`). The
+script has not run on a board.

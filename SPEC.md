@@ -66,6 +66,7 @@ AC-005 Endurance: the result of 100 consecutive cycles per configuration is repo
 Per-rail power inside the device, sub-millisecond transients and true peak current, unattended cycling, and production reliability claims.
 
 ## Open decisions
+- Whether a wake over the Bridge UART is a supported wake path beside the VOL_DOWN pin. REQ-010 speaks of a wake pulse selected in hardware, and the procedure in `targets/uno-q/PROCEDURE.md` wires that pulse to VOL_DOWN; neither covers a wake that is not a pulse on a pin. It was measured with a scratch sketch (#57); it needs no wiring, and it makes the microcontroller's firmware depend on the Bridge, which the first sketch avoids on purpose.
 - Whether `deep` stays in scope. The first target's image offers it and cannot enter it (#28); until that changes, trials on it run in s2idle only, reported as s2idle (REQ-012).
 - The control path for trials. adb over USB does not survive a suspend on the first target (#27). SSH over Wi-Fi did, once; whether it becomes the required path, and what a trial does when it is absent, is not decided. The wrapper's reboot remains the fallback, and `host/cycle.py` drives that loop from the host (REQ-025); it has run against a fake only.
 - The recovery control for a board that does not return from a trial: a supply the host can switch, or the power button line (#14). Until one is proven on a deliberately hung board, cycling is attended.

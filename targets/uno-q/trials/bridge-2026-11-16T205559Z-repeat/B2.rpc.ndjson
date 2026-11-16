@@ -1,0 +1,6 @@
+{"method": "eel_millis", "params": [], "boottime_ns": 589884923977, "ok": true, "error": null, "result": 545649, "raw": "940101c0ce00085371", "elapsed_ms": 7.6}
+{"method": "eel_fired", "params": [], "boottime_ns": 590053908892, "ok": true, "error": null, "result": 8, "raw": "940101c008", "elapsed_ms": 7.1}
+{"method": "eel_arm", "params": [20000], "boottime_ns": 590222393649, "ok": true, "error": null, "result": 1, "raw": "940101c001", "elapsed_ms": 6.2}
+{"method": "eel_millis", "params": [], "boottime_ns": 657282698559, "ok": true, "error": null, "result": 612991, "raw": "940101c0ce00095a7f", "elapsed_ms": 7.2}
+{"method": "eel_fired", "params": [], "boottime_ns": 657465997058, "ok": true, "error": null, "result": 9, "raw": "940101c009", "elapsed_ms": 6.8}
+{"method": "eel_loops", "params": [], "boottime_ns": 657636799970, "ok": true, "error": null, "result": 278754, "raw": "940101c0ce000440e2", "elapsed_ms": 7.5}

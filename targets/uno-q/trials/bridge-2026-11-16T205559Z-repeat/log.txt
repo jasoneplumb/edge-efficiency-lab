@@ -1,0 +1,7 @@
+B1 uart_wakeup=disabled arm_ms=20000
+C1 uart_wakeup=enabled arm_ms=20000
+C2 uart_wakeup=enabled arm_ms=20000
+C3 uart_wakeup=enabled arm_ms=20000
+B2 uart_wakeup=disabled arm_ms=20000
+restored uart_wakeup=disabled
+DONE

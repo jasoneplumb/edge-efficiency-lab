@@ -611,3 +611,29 @@ Unit `2707241677`, Debian 13.2, kernel `6.16.7-g0dd6551ae96b`, powered over USB-
 - **Second attempt: PASS.** After `reset halt`, the two regions that hold data were written separately onto the blank flash, each followed by `verify_image`: 237568 bytes at `0x08000000` and 49152 bytes at `0x080F0000`. A full re-read was byte-identical to the stock image. The trace is `2026-11-16-stm32-flash-writeback/readback-files.txt`: the sizes, modification times and SHA-256 of the image and of both read-backs as they lie on the board, and `cmp` of each read-back against the image, taken from those files three hours later. The read-back after the first attempt is all `0xFF`; the one after the second has the stock image's hash, `d7e482ac4c8d4a5e0fd858f0f25d223372a9f4ac2165bdf4df6ac21d798e2037`. Both read-back files are also on the bench host under `~/edge-efficiency-lab-backup/2707241677/2026-11-16-flash-writeback/`. **Not in a trace**: the write and verify commands of the second attempt, which were typed and whose output was in `/tmp` on the board and is gone; they are quoted on issue #15. That the core ran afterwards was read from a terminal.
 - **Not established**: why the first form failed, and whether the second form works from a flash that is not already blank. It is shown once.
 - **State now**: the continuity sketch above was uploaded afterwards, so the board is **not** on stock firmware as this is written.
+
+## The Bridge: arming, continuity and a wake with no wiring (issue #57)
+
+2026-11-16 20:50 to 21:00 UTC, unit `2707241677`, same image, USB power, no fixture. A scratch variant of the wake sketch, `eel_bridge.ino` (uploaded `elf-zsk.bin` SHA-256 `c80f0be6362651236577f8a2e8813d3c86dfd52d4811ca191ae4ffa139fca9bf`), adds four RPCs over the Arduino Bridge (`Arduino_RouterBridge` 0.4.4): `eel_millis`, `eel_loops`, `eel_fired`, and `eel_arm(delay_ms)`, which starts the one-shot countdown. When the countdown fires the sketch pulses D2 as before and sends 20 Bridge notifications 50 ms apart. A scratch client on the board, `rpc.py`, speaks MessagePack-RPC to the router's Unix socket. Sketch, client, scripts and records are in `targets/uno-q/trials/bridge-2026-11-16T205136Z/` and `bridge-2026-11-16T205559Z-repeat/`. **This is not the independent sketch**: it depends on the Bridge, and nothing here observed a pin.
+
+- **RPC round trip, board awake** (`awake-rpc.txt`): calls answered in 6 to 8 ms; an unknown method returned a structured error.
+- **Arming over RPC, board awake**: `eel_arm 3000` returned 1 and `eel_fired` read 1 four seconds later. An out-of-range delay returned 0. The D4 arm line was not involved.
+- **Eight s2idle trials with a 60 s RTC alarm as the backstop**, each through `target/trial.py`, each with `eel_millis` and `eel_fired` read over RPC before and after:
+
+| Trial | Armed over RPC | `ttyHS1` wakeup | Linux suspended | Linux elapsed | STM32 `millis()` elapsed | `eel_fired` |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | no | disabled | 60.30 s | 67297 ms | 67229 ms | 1 to 2 |
+| B | 20 s | disabled | 60.29 s | 67474 ms | 67416 ms | 2 to 3 |
+| C | 20 s | **enabled** | **19.17 s** | 26457 ms | 26435 ms | 3 to 4 |
+| B1 | 20 s | disabled | 59.80 s | 67009 ms | 66941 ms | 4 to 5 |
+| C1 | 20 s | **enabled** | **19.21 s** | 26407 ms | 26387 ms | 5 to 6 |
+| C2 | 20 s | **enabled** | **19.24 s** | 26429 ms | 26402 ms | 6 to 7 |
+| C3 | 20 s | **enabled** | **19.24 s** | 26398 ms | 26375 ms | 7 to 8 |
+| B2 | 20 s | disabled | 60.14 s | 67398 ms | 67342 ms | 8 to 9 |
+
+- **The STM32 woke Linux from s2idle with no wiring: MEASURED, 4 of 4.** With the `power/wakeup` attribute of the router's UART (`ttyHS1`) set to `enabled`, Linux resumed about 19.2 s into a suspend whose RTC alarm was set for 60 s, each time. With the attribute at its default, `disabled`, and the same burst sent, Linux slept until the RTC alarm, 3 of 3 (and once more with no burst). The attribute is the only thing that differs between the B and C rows.
+- **The countdown fired while Linux was asleep**: `eel_fired` rose by one across each armed trial, including the three where Linux did not wake.
+- **Continuity, a second way**: `millis()` read over RPC advanced by the whole elapsed interval in all eight trials, within 70 ms, across suspends of 19 and 60 s. This agrees with the debug-port reading above and does not use the debug port.
+- **The Bridge link survived every resume**: the three calls after each trial all answered.
+- **Not shown**: which of the 20 notifications woke Linux, or how long after the first byte; the wakeup-source table shows no event counted against `ttyHS1` (`C.wakeup_sources.txt`), so that the UART was the wake source rests on the B and C comparison and not on the kernel's own accounting. A wake through VOL_DOWN (GPIO36), which is the path the procedure specifies. Anything on header power. Trial A's `eel_fired` rose from 1 to 2 because of a second `eel_arm` sent by mistake before the trials began: the sketch accepts a second arm while one is pending and fires it after the first, which is a defect of the scratch sketch.
+- **A caution for the next reader**: enabling the attribute is a runtime change, and the script put it back to `disabled` after each run (`log.txt`). It is not in the default-configuration snapshot's restore set unless it was enabled when the snapshot was taken; `target/snapshot.py` records and restores every `power/wakeup` attribute, so a dry-run compare shows it.

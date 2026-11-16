@@ -1,0 +1,9 @@
+[    7.352843] uno-q kernel: 4a8c000.serial: ttyHS2 at MMIO 0x4a8c000 (irq = 91, base_baud = 0) is a MSM
+[    7.353442] uno-q kernel: serial serial0: tty port ttyHS2 registered
+[    7.353621] uno-q kernel: 4a88000.serial: ttyHS1 at MMIO 0x4a88000 (irq = 93, base_baud = 0) is a MSM
+[   74.714689] uno-q kernel: PM: suspend entry (s2idle)
+[   75.736246] uno-q kernel: PM: suspend exit
+[  107.392223] uno-q kernel: PM: suspend entry (s2idle)
+[  108.376061] uno-q kernel: PM: suspend exit
+[  140.249945] uno-q kernel: PM: suspend entry (s2idle)
+[  141.232085] uno-q kernel: PM: suspend exit

@@ -16,7 +16,8 @@ an s2idle suspend, read through the debug port (not the pins); deep cannot be
 entered on its image (#28); and the USB port is lost on every attempt (#27),
 while SSH over Wi-Fi comes back. With a Bridge-dependent scratch sketch and
 the router UART's wakeup attribute enabled, the STM32 woke Linux from s2idle
-with no wiring, 4 times of 4 (#57). The records are in `targets/uno-q/trials/` and the
+with no wiring, 4 times of 4 (#57), and then through the supported sketch
+and `trial.py` options 100 times of 100 on one boot. The records are in `targets/uno-q/trials/` and the
 account in `docs/VALIDATION.md`. Never write a power, timing or wake figure into this repository without the
 trace that produced it, and label datasheet, upstream and default values as
 candidates.

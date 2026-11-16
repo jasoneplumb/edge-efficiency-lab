@@ -1,0 +1,5 @@
+C1-wake-both-probes rc=0 args: --probe rpc --probe debug --arm-ms 20000 --uart-wakeup enabled
+B1-control rc=0 args: --probe rpc --arm-ms 20000 --uart-wakeup disabled --expect-no-wake
+C2-wake-rpc rc=0 args: --probe rpc --arm-ms 20000 --uart-wakeup enabled
+D1-must-fail-control rc=1 args: --probe rpc --arm-ms 20000 --uart-wakeup enabled --expect-no-wake
+DONE

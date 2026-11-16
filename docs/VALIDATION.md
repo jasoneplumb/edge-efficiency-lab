@@ -653,3 +653,25 @@ Unit `2707241677`, Debian 13.2, kernel `6.16.7-g0dd6551ae96b`, powered over USB-
 - **Proving the tests can fail (D5)**: 38 single mutations of the new code, one at a time: each check forced true or loosened, each stop before the suspend removed, the restore removed, the bracket and alignment checks removed, the tick no longer read first, `locate` taking the first live copy, each reply check removed, and the deadline check removed. First run: 36 failed the suite. The two that did not got sharper tests: two router ttys, where the attribute of the one chosen could exist, and a clock already past the deadline before the first read. Last run: 38 of 38. A hand run, not a CI step.
 - **NOT PERFORMED**: any run on the UNO Q. Candidates until the operator runs them: that the board's OpenOCD reads the block with these commands; that the scan still takes about 54 s; that the 500 ms tolerance, 5 s margin and one-second bracket suit the board; that the router's tty is found as `ttyHS1` from the `arduino-router` process; and everything about the Bridge sketch on the board. A wake through VOL_DOWN remains untested. Whether the Bridge UART is a wake path stays an open decision in `SPEC.md`.
 - **Limits that stay**: the probe reads the microcontroller's memory, not its pins, and says nothing about the wake pulse or about power. The debug-port probe needs the board's debug port, which the Pico-based observation does not. A sketch that depends on the Bridge can behave differently while Linux is asleep. There is no reset counter (D39): a reset is inferred from the clock alone.
+
+## The probe, arm and UART-wakeup tools, run on the board (issue #57)
+
+2026-11-16 22:10 to 23:07 UTC, unit `2707241677`, same image, USB power, no fixture, controlled over SSH. The sketch is `firmware/uno_q_wake_bridge` as merged in PR #60, compiled on the bench host (uploaded `elf-zsk.bin` SHA-256 `5acee8db5fb9697fc9e2d2786019f46851f34c8df2e60d5724c70ae76b139690`); `target/trial.py`, `bridge_rpc.py` and `mcuprobe.py` are the merged files, copied to the board unmodified. Nothing here observed a pin or measured power.
+
+- **Awake** (`tools-2026-11-16T221403Z/awake-calls.txt`): `eel_state` answered with the probe block. `eel_arm 3000` returned 1; a second `eel_arm` at once returned 0; five seconds later `fired` read 1. **A second arm is refused on the board.**
+- **Four trials through `trial.py`**, each s2idle with a 60 s RTC alarm and `--arm-ms 20000` (`tools-2026-11-16T221403Z`):
+
+| Trial | Options | Verdict | Linux suspended | Checks |
+| --- | --- | --- | --- | --- |
+| C1 | `--probe rpc --probe debug --uart-wakeup enabled` | pass | 19.43 s | 21, all true |
+| B1 | `--probe rpc --uart-wakeup disabled --expect-no-wake` | pass | 59.78 s | 17, all true |
+| C2 | `--probe rpc --uart-wakeup enabled` | pass | 19.42 s | 17, all true |
+| D1 | `--probe rpc --uart-wakeup enabled --expect-no-wake` | **fail**, as it must | 19.44 s | only `slept_to_backstop` false |
+
+- **A check shown to fail on the board**: D1 asks for a control while leaving the wake enabled. Linux woke at 19.4 s and the verdict failed on `slept_to_backstop` alone, exit status 1. The other new checks have failed against the fake only.
+- **Both probes in one trial** (C1): by RPC the STM32's clock advanced 101.4 ms less than Linux's over 80.2 s, which included the debug probe's scan of SRAM; by the debug port, 27.1 ms less. Both inside the 500 ms tolerance. The debug probe found the block by itself.
+- **The settings were put back**: `uart_wakeup_restored` and `sleep_selection_restored` are true in all four verdicts.
+- **100 of 100 consecutive STM32-initiated wakes on one boot** (`mcuwake-x100-2026-11-16T221933Z`; `cycles.ndjson` there is derived from the 100 verdict files, which are on the bench host, and the first and last are committed verbatim). The same options as C2, a 5 s pause between trials, 47 minutes, the boot ID the same at the start and the end (`log.txt`). Linux suspended 19.31 to 19.47 s, median 19.44 s. `fired` rose by exactly one in every trial, from 5 to 105. The STM32's elapsed time was 20.5 to 24.6 ms less than Linux's in every trial, median 22.6 ms, over intervals of about 23 s.
+- **What that adds to the earlier 100**: those were RTC wakes, each on a fresh boot after a reboot. These are wakes caused by the microcontroller, back to back on one boot, with no reboot and no adb.
+- **Not shown**: a failure of any check but `slept_to_backstop` on the board; the debug probe over many trials (it ran once); which notification wakes Linux; a wake through VOL_DOWN; header power. The steady 22 ms shortfall is not explained: it may be the two clocks' rates, or a constant in how the two reads bracket the suspend. It is a measured difference, not a measured drift.
+- `host/cycle.py` could not drive this run: it cannot pass these options and assumes adb and a reboot (#61). The loop that did is `mcuwake-loop.sh` in the record, an ad hoc script.

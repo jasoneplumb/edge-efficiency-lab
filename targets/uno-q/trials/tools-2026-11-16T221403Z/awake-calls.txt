@@ -1,0 +1,7 @@
+Calls made with the board awake, just after the upload of firmware/uno_q_wake_bridge, verbatim from the operator's terminal.
+eel_state returns the probe block: [magic, variant, millis, loops, fired, arm state].
+
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 7934, 3586, 0, 0], "raw": "940101c096ce5eed000302cd1efecd0e020000", "elapsed_ms": 17.8}
+{"method": "eel_arm", "params": [3000], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": 1, "raw": "940101c001", "elapsed_ms": 6.4}
+{"method": "eel_arm", "params": [3000], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": 0, "raw": "940101c000", "elapsed_ms": 6.6}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 13643, 6180, 1, 0], "raw": "940101c096ce5eed000302cd354bcd18240100", "elapsed_ms": 8.3}

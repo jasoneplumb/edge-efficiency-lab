@@ -1,0 +1,37 @@
+Nov 16 16:30:06.853744 uno-q kernel: PM: suspend entry (s2idle)
+Nov 16 16:30:27.556799 uno-q kernel: Freezing user space processes
+Nov 16 16:30:27.557011 uno-q kernel: Freezing user space processes completed (elapsed 0.001 seconds)
+Nov 16 16:30:27.557149 uno-q kernel: Freezing remaining freezable tasks
+Nov 16 16:30:27.557218 uno-q kernel: Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+Nov 16 16:30:27.557297 uno-q kernel: printk: Suspending console(s) (use no_console_suspend to debug)
+Nov 16 16:30:27.557345 uno-q kernel: wlan0: deauthenticating from xx:xx:xx:xx:xx:xx by local choice (Reason: 3=DEAUTH_LEAVING)
+Nov 16 16:30:27.557390 uno-q kernel: dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+Nov 16 16:30:27.559999 uno-q adbd[581]: 11-16 16:30:27.548   581   605 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_DISABLE
+Nov 16 16:30:27.560448 uno-q NetworkManager[475]: <info>  [1794846627.5603] device (wlan0): ip:dhcp4: restarting
+Nov 16 16:30:27.550342 uno-q wpa_supplicant[479]: wlan0: CTRL-EVENT-REGDOM-CHANGE init=CORE type=WORLD
+Nov 16 16:30:27.560897 uno-q NetworkManager[475]: <info>  [1794846627.5607] dhcp4 (wlan0): canceled DHCP transaction
+Nov 16 16:30:27.560931 uno-q NetworkManager[475]: <info>  [1794846627.5609] dhcp4 (wlan0): activation: beginning transaction (timeout in 45 seconds)
+Nov 16 16:30:27.560971 uno-q NetworkManager[475]: <info>  [1794846627.5609] dhcp4 (wlan0): state changed no lease
+Nov 16 16:30:27.561425 uno-q NetworkManager[475]: <info>  [1794846627.5613] dhcp4 (wlan0): activation: beginning transaction (timeout in 45 seconds)
+Nov 16 16:30:27.562331 uno-q NetworkManager[475]: <info>  [1794846627.5622] device (wlan0): ip:dhcp6: restarting
+Nov 16 16:30:27.562440 uno-q NetworkManager[475]: <info>  [1794846627.5624] dhcp6 (wlan0): canceled DHCP transaction
+Nov 16 16:30:27.569332 uno-q kernel: PM: suspend exit
+Nov 16 16:30:27.562464 uno-q NetworkManager[475]: <info>  [1794846627.5624] dhcp6 (wlan0): activation: beginning transaction (timeout in 45 seconds)
+Nov 16 16:30:27.562537 uno-q NetworkManager[475]: <info>  [1794846627.5624] dhcp6 (wlan0): state changed no lease
+Nov 16 16:30:27.562716 uno-q NetworkManager[475]: <info>  [1794846627.5626] dhcp6 (wlan0): activation: beginning transaction (timeout in 45 seconds)
+Nov 16 16:30:27.581977 uno-q NetworkManager[475]: <info>  [1794846627.5818] device (wlan0): supplicant interface state: completed -> disconnected
+Nov 16 16:30:27.582082 uno-q NetworkManager[475]: <info>  [1794846627.5820] device (p2p-dev-wlan0): supplicant management interface state: completed -> disconnected
+Nov 16 16:30:27.669497 uno-q NetworkManager[475]: <info>  [1794846627.6694] device (wlan0): supplicant interface state: disconnected -> scanning
+Nov 16 16:30:27.670056 uno-q NetworkManager[475]: <info>  [1794846627.6699] device (p2p-dev-wlan0): supplicant management interface state: disconnected -> scanning
+Nov 16 16:30:28.803745 uno-q wpa_supplicant[479]: wlan0: CTRL-EVENT-REGDOM-CHANGE init=BEACON_HINT type=UNKNOWN
+Nov 16 16:30:32.600445 uno-q kernel: wlan0: authenticate with xx:xx:xx:xx:xx:xx (local address=xx:xx:xx:xx:xx:xx)
+Nov 16 16:30:32.600968 uno-q kernel: wlan0: send auth to xx:xx:xx:xx:xx:xx (try 1/3)
+Nov 16 16:30:32.604741 uno-q NetworkManager[475]: <info>  [1794846632.6044] device (wlan0): supplicant interface state: scanning -> authenticating
+Nov 16 16:30:32.605774 uno-q NetworkManager[475]: <info>  [1794846632.6056] device (p2p-dev-wlan0): supplicant management interface state: scanning -> authenticating
+Nov 16 16:30:32.612668 uno-q kernel: wlan0: authenticated
+Nov 16 16:30:32.612958 uno-q kernel: wlan0: associate with xx:xx:xx:xx:xx:xx (try 1/3)
+Nov 16 16:30:32.619412 uno-q NetworkManager[475]: <info>  [1794846632.6192] device (wlan0): supplicant interface state: authenticating -> associating
+Nov 16 16:30:32.619569 uno-q NetworkManager[475]: <info>  [1794846632.6194] device (p2p-dev-wlan0): supplicant management interface state: authenticating -> associating
+Nov 16 16:30:32.641268 uno-q kernel: wlan0: RX AssocResp from xx:xx:xx:xx:xx:xx (capab=0x1511 status=0 aid=13)
+Nov 16 16:30:32.711255 uno-q wpa_supplicant[479]: wlan0: Associated with xx:xx:xx:xx:xx:xx
+Nov 16 16:30:32.712056 uno-q wpa_supplicant[479]: wlan0: CTRL-EVENT-SUBNET-STATUS-UPDATE status=0

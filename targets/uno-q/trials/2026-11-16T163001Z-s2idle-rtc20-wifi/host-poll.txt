@@ -1,0 +1,20 @@
+Host-side poll during the trial, verbatim from the operator's terminal, UTC by the host's clock.
+Each line is one attempt at `ssh -o BatchMode=yes -o ConnectTimeout=6 arduino@<board> true`
+and one `adb devices` lookup for the board's serial, about 5 s apart plus the attempt itself.
+The trial was started by a command that returned at 16:30:06.
+
+started 16:30:06
+16:30:20 ssh=down adb=0
+16:30:31 ssh=down adb=0
+16:30:41 ssh=up adb=0
+16:30:48 ssh=up adb=0
+16:30:54 ssh=up adb=0
+16:31:00 ssh=up adb=0
+16:31:07 ssh=up adb=0
+16:31:13 ssh=up adb=0
+16:31:20 ssh=up adb=0
+16:31:26 ssh=up adb=0
+16:31:32 ssh=up adb=0
+16:31:39 ssh=up adb=0
+16:31:45 ssh=up adb=0
+16:31:52 ssh=up adb=0

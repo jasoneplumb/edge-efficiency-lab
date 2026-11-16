@@ -67,7 +67,7 @@ Per-rail power inside the device, sub-millisecond transients and true peak curre
 
 ## Open decisions
 - Whether `deep` stays in scope. The first target's image offers it and cannot enter it (#28); until that changes, trials on it run in s2idle only, reported as s2idle (REQ-012).
-- The control path for trials. adb over USB does not survive a suspend on the first target (#27); the wrapper reboots to recover it, which costs a reboot per trial. `host/cycle.py` drives that loop from the host (REQ-025) and has run against a fake only.
+- The control path for trials. adb over USB does not survive a suspend on the first target (#27). SSH over Wi-Fi did, once; whether it becomes the required path, and what a trial does when it is absent, is not decided. The wrapper's reboot remains the fallback, and `host/cycle.py` drives that loop from the host (REQ-025); it has run against a fake only.
 - The recovery control for a board that does not return from a trial: a supply the host can switch, or the power button line (#14). Until one is proven on a deliberately hung board, cycling is attended.
 - Whether the energy integral uses each sample's emit time or its conversion start time (#8).
 - The accuracy the lab claims, set by calibration (#7).

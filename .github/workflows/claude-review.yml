@@ -42,11 +42,15 @@ jobs:
 
             Review the diff, excluding recorded data:
 
-                git diff $(git merge-base origin/mainline HEAD) HEAD -- . ':!*.ndjson' ':!tools/testdata'
+                git diff $(git merge-base origin/mainline HEAD) HEAD -- . ':!*.ndjson' ':!tools/testdata' ':!targets/*/trials/*'
 
-            Do not read *.ndjson traces or tools/testdata/; they are recorded
-            output, not authored code. To see which files changed, including
-            those, use `git diff --stat` with the same base.
+            Do not read *.ndjson traces, tools/testdata/ or the records under
+            targets/*/trials/; they are recorded output, not authored code. To
+            see which files changed, including those, use `git diff --stat`
+            with the same base. The one exception: when docs/VALIDATION.md
+            cites a record under targets/*/trials/ for a claim, you may open
+            that one record to check the claim against it. Do not read the
+            records through.
 
             Review it for:
             - Logic errors and edge cases

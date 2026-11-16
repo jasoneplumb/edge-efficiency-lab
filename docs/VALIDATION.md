@@ -309,3 +309,12 @@ Before the first trial the board's default configuration was captured (issue #15
 - **Read from the live image, not from upstream:** `gpio-keys` has `key-volume-down` on GPIO 36, active-low, with `wakeup-source`, and its `power/wakeup` attribute is `enabled` as shipped. Whether a pulse there wakes the board is **not measured**.
 - **`targets/uno-q/target/trial.py`: RUN TWICE on the board** (`044810Z`, and `045130Z` after a cleanup of the file): verdict `pass` both times, 19.9 s and 20.3 s suspended. Both ran before the review fixes that added the `wrapper_completed` and `sleep_selection_restored` checks and the wrapper's own error handling; **those paths have run only against the fake**. In each, all six checks then present were true, the USB state recorded as `not attached`, the board rebooted by the wrapper and back on adb with `mem_sleep` at its default. Its 15 tests run against a fake `/sys` in CI; `python3 -m unittest discover -s targets/uno-q/tests` runs 113 tests: **PASS**, Python 3.15.2 on macOS.
 - **Not covered**: a refused suspend through `trial.py` on the board (the four deep refusals used the earlier shell wrapper); more than one unit, image or power source; anything with the board powered from the 5 V header as the procedure requires.
+
+## The review prompt's exclusion of trial records (issue #33)
+
+Checked 2026-11-15 with git 2.50.1, against the change that added the records (`2992c21` and its parent, 47 files).
+
+- **The pathspec the issue proposed, `':!targets/*/trials'`: RUN, excludes nothing.** With it the diff still lists 45 files, the same 45 as without it; the two missing are the `*.ndjson` traces the prompt already excluded. Git matches a wildcard pathspec against the whole path, so a pattern that ends at the directory matches no file in it.
+- **The pathspec used, `':!targets/*/trials/*'`: RUN.** The diff lists 8 files, none under `targets/uno-q/trials/`: the six documents, `target/trial.py` and `tests/test_trial.py`.
+- **NOT TESTED: the review itself.** A pull request that changes the review workflow cannot run its own `review` check, so no review has run with this prompt. Whether the reviewer keeps to the instruction, and whether a review of a change that adds records now finishes inside its turn limit, is not shown.
+- **Not established: the cause of the exhausted review.** One of three runs on that change ended at 41 turns against a limit of 40. The records are the likely reason and nothing here shows it. The turn limit is unchanged.

@@ -877,3 +877,64 @@ imported file did not lose the mark in six runs: a read that is under way
 when the ending comes returns what arrives during it. The loss was
 reproduced only with the fake serial module, whose idle read does not. No
 Pico has been attached.
+
+## D32 — the line an operator's ending cut is marked, and costs no window anything (2026-11-16)
+
+Issue #39. Since D31 the bytes after the last newline are written as a
+`parse_error` when the operator ends a capture. It has no `t_us`, so REQ-008
+placed it after the trace's last timed record, ends included, and a window
+whose end mark was that record was refused. REQ-018 says an operator's
+ending costs no window anything. The two were written before this record
+existed.
+
+**Decided.** `host/capture.py` marks that record `"cut": true`.
+`host/analyze.py` does not count a `parse_error` so marked when it is the
+record directly before an operator's `capture_end`, in any window, and the
+verdict's `capture_cut_line` says the trace has one. Every other
+`parse_error` counts as before.
+
+**Why it costs nothing.** The cut line is the first part of what the ending
+left unread. Had the read stopped a few bytes sooner there would be no such
+record, the rest of the stream would be unread just the same, and REQ-018
+already says that costs nothing. The record is evidence of where the reading
+stopped, not of anything lost before that point: `capture.py` writes records
+in arrival order, so those bytes were sent after every whole record in the
+trace.
+
+**Why a mark, and not the record's position.** A whole line that fails to
+parse can also be the last thing received before the ending. That is
+corruption inside the stream that was read, and REQ-008 counts it, ends
+included, as it does anywhere else in a trace. The two records were
+identical but for their text, and the analyzer does not guess from text.
+Only `capture.py` knows which it wrote, so it says.
+
+**Why not count it at all, and not only move it past the last record.**
+Placing it strictly after the last timed record would excuse the window of
+the issue and still refuse one whose end lies later, which an operator's
+ending with no cut line leaves valid. Whether a line was cut depends on where
+a read happened to stop; a verdict should not.
+
+**Why only directly before an operator's `capture_end`.** That is the one
+place `capture.py` writes it. A marked record anywhere else, or before a
+failed ending or in a truncated trace, is not what the mark means, and it
+counts. `cut` must be the JSON value true.
+
+**Why the verdict says so.** A record that would have counted was not. The
+reader of a verdict sees that from `capture_cut_line`, as
+`capture_lost_in_window` shows the rule of D29.
+
+**What it rests on.** That the recorder emits in time order, so nothing sent
+after the last whole record belongs inside a window that ends at or before
+it. D29 rests on the same reading of `firmware/pico2/main.py`, and it is not
+measured. Two records with the same `t_us`, one whole and one cut, are not
+excluded by that reading: the cut one would be lost from a window ending
+there, as it would be had it never been read.
+
+**Not decided here.** A lost recorder writes no cut line (#36). If it comes
+to write one, it counts, and the loss already costs that window (D29). A
+trace written between D31 and this change has an unmarked cut line, which
+counts; no such trace exists outside the tests.
+
+**Evidence and its limit.** Synthetic records, and the record `capture.py`
+writes against the fake serial module (`docs/VALIDATION.md`). No Pico has
+been attached, and no real trace with a cut line has been seen.

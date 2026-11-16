@@ -9,7 +9,7 @@ not end with one was cut short.
 When the operator ends the capture, the port is read until a read that began
 after the ending comes back empty, or for DRAIN_S, whichever is first, so a
 record the recorder had already sent is kept. A last line with no newline is
-written as a `parse_error`. A lost recorder is not drained.
+written as a `parse_error` marked `cut`. A lost recorder is not drained.
 """
 import argparse, json, signal, threading, sys, time
 import serial
@@ -33,6 +33,7 @@ def main():
             try: r=json.loads(line); assert whole and isinstance(r,dict)
             except (ValueError,AssertionError):
                 r={'type':'parse_error','raw':line.decode(errors='replace')}
+                if not whole: r['cut']=True  # the ending cut it: the analyzer does not count it against a window (issue #39)
             r['host_monotonic_ns']=time.monotonic_ns()
             with w:  # nothing is written after capture_end, even by a reader that outlived the join below
                 if closed: return False

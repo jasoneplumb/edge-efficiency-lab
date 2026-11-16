@@ -2,6 +2,8 @@
 """Integrate user-selected, explicitly marked windows. Never bridge lost samples."""
 import argparse,json,statistics,math
 
+OPERATOR=('quit','stdin_closed','interrupted')
+
 def errors(records,start,end):
     """Count error records in the window. One without t_us (the host's parse_error) lies between its timed neighbours in file order."""
     def hit(lo,hi): return (lo<=end and start<=hi) if lo<=hi else (lo<=end or start<=hi)  # lo>hi: the recorder's clock restarted
@@ -19,7 +21,13 @@ def ending(records,end):
     last=records[-1] if records else {}
     why=last.get('reason') if last.get('type')=='capture_end' else None
     lo=([-math.inf]+[r['t_us'] for r in records if 't_us' in r])[-1]
-    return why,why not in ('quit','stdin_closed','interrupted') and lo<=end
+    return why,why not in OPERATOR and lo<=end
+
+def cut_line(records):
+    """Where the line the operator's ending cut is, or None: capture.py's parse_error marked `cut`, directly before an operator's capture_end.
+    It is the start of what the ending left unread, which costs no window anything, so it is not counted as an error record (issue #39)."""
+    i=len(records)-2
+    if i>=0 and ending(records,0)[0] in OPERATOR and records[i].get('type')=='parse_error' and records[i].get('cut') is True: return i
 
 def report(records,start,end,whole=False):
     """whole: the records are a whole trace file, so its last record says how the capture ended."""
@@ -37,8 +45,9 @@ def report(records,start,end,whole=False):
     wake=[r['t_us'] for r in events if r.get('name')=='wake' and r.get('level')==1]
     boots=[r['t_us'] for r in events if r.get('name')=='boot' and r.get('level')==1]
     duration=(end-start)/1e6
-    bad=errors(records,start,end)
     why,lost=ending(records,end) if whole else (None,False)
+    cut=cut_line(records) if whole else None
+    bad=errors(records if cut is None else records[:cut]+records[cut+1:],start,end)
     valid=covered/duration>=.98 and gaps==0 and bad==0 and not lost and not any(r.get('saturated') for r in samples)
     r={'duration_s':duration,'covered_s':covered,'coverage_fraction':covered/duration,
             'samples':len(samples),'gap_intervals':gaps,'error_records':bad,'valid_energy':valid,
@@ -48,7 +57,7 @@ def report(records,start,end,whole=False):
             'heartbeat_edges':len(hb),'max_heartbeat_gap_s':max((b-a for a,b in zip([start]+hb,hb+[end])),default=0)/1e6,
             'boot_rising_edges':len(boots),'wake_rising_edges':len(wake),
             'wake_to_end_s':(end-wake[0])/1e6 if len(wake)==1 else None}
-    if whole: r.update(capture_end=why,capture_lost_in_window=lost)
+    if whole: r.update(capture_end=why,capture_cut_line=cut is not None,capture_lost_in_window=lost)
     return r
 
 def mark(records,name):

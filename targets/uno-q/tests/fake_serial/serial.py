@@ -13,6 +13,9 @@ FAKE_SERIAL_MODE selects the behaviour:
   crash      one `start` record, then every read raises RuntimeError: the
              reader thread dying for a reason that is not a serial one.
   writefail  as `ok`, but every write raises SerialException.
+  partial    as `ok`, but the `mark` is followed by the first part of a
+             sample with no newline, and nothing more: the line an
+             operator's ending cuts (issue #39).
 """
 import json
 import os
@@ -62,6 +65,8 @@ class Serial:
         if words[:1] == ['MARK'] and len(words) == 2:
             with self.lock:
                 self.pending.append(self._line(type='mark', name=words[1], t_us=1))
+                if self.mode == 'partial':
+                    self.pending.append(b'{"type": "sam')
         return len(data)
 
     def flush(self):

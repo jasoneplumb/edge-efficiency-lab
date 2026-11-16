@@ -226,21 +226,92 @@ class TheRecordCaptureWrites(unittest.TestCase):
 
 
 class CutLastLine(unittest.TestCase):
-    """The parse_error host/capture.py writes for a line cut by the operator's ending (issue #23, REQ-020).
+    """The parse_error host/capture.py writes for a line cut by the operator's ending (issues #23 and #39, REQ-020).
 
-    It has no t_us, so REQ-008 places it after the trace's last timed record, ends included.
+    It has no t_us, so REQ-008 would place it after the trace's last timed record, ends included. It is marked
+    `cut`, and REQ-018 does not count it: it is the start of what the ending left unread, which costs nothing.
     """
-    CUT = dict(type='parse_error', raw='{"type": "sam', host_monotonic_ns=1)
+    CUT = dict(type='parse_error', raw='{"type": "sam', cut=True, host_monotonic_ns=1)
+    CORRUPT = dict(type='parse_error', raw='{"type": "sam', host_monotonic_ns=1)  # a whole line: it had its newline
+
+    def verdict(self, last_sample_us, *tail):
+        r = report(trace(last_sample_us, *tail), START, END, whole=True)
+        return r['error_records'], r['capture_cut_line'], r['capture_lost_in_window'], r['valid_energy']
 
     def test_it_costs_nothing_to_a_window_that_ends_before_the_drained_samples(self):
         # A streaming recorder: the drain wrote a second of samples after the window's end, then the cut line.
-        r = report(trace(3000000, self.CUT, capture_end('quit')), START, END, whole=True)
-        self.assertEqual((r['error_records'], r['capture_lost_in_window'], r['valid_energy']), (0, False, True))
+        self.assertEqual(self.verdict(3000000, self.CUT, capture_end('quit')), (0, True, False, True))
 
-    def test_it_costs_a_window_that_ends_on_the_last_timed_record(self):
-        # Nothing whole arrived after the window's end, then part of a line. Whether this should cost is issue #39.
-        r = report(trace(END, self.CUT, capture_end('quit')), START, END, whole=True)
-        self.assertEqual((r['error_records'], r['capture_lost_in_window'], r['valid_energy']), (1, False, False))
+    def test_it_costs_nothing_to_a_window_that_ends_on_the_last_timed_record(self):
+        # Issue #39: nothing whole arrived after the window's end, then part of a line. This window was refused.
+        for reason in OPERATOR:
+            self.assertEqual(self.verdict(END, self.CUT, capture_end(reason)), (0, True, False, True), reason)
+
+    def test_it_costs_nothing_when_the_last_timed_record_is_the_end_mark(self):
+        d = trace(END - 5000, dict(type='mark', name='end', t_us=END), self.CUT, capture_end('quit'))
+        r = report(d, START, END, whole=True)
+        self.assertEqual((r['error_records'], r['capture_cut_line'], r['valid_energy']), (0, True, True))
+
+    def test_it_costs_nothing_to_a_window_that_runs_past_the_last_timed_record(self):
+        # 99% covered. With no cut line an operator's ending leaves this window valid, and the cut line changes nothing.
+        self.assertEqual(self.verdict(END - 10000, capture_end('quit')), (0, False, False, True))
+        self.assertEqual(self.verdict(END - 10000, self.CUT, capture_end('quit')), (0, True, False, True))
+
+    def test_a_whole_corrupt_line_in_the_same_place_still_costs(self):
+        # Not marked: it arrived with its newline, so the ending did not cut it. REQ-008 as before.
+        self.assertEqual(self.verdict(END, self.CORRUPT, capture_end('quit')), (1, False, False, False))
+        self.assertEqual(self.verdict(3000000, self.CORRUPT, capture_end('quit')), (0, False, False, True))
+
+    def test_only_true_marks_a_cut_line(self):
+        for cut in (False, None, 1, 'true', [True]):
+            self.assertEqual(self.verdict(END, dict(self.CORRUPT, cut=cut), capture_end('quit')), (1, False, False, False), cut)
+
+    def test_the_mark_excuses_a_parse_error_and_nothing_else(self):
+        for kind in ('acq_error', 'start'):
+            self.assertEqual(self.verdict(END, dict(self.CUT, type=kind), capture_end('quit')), (1, False, False, False), kind)
+            self.assertEqual(self.verdict(3000000, dict(self.CUT, type=kind, t_us=1500000), capture_end('quit')),
+                             (1, False, False, False), kind)
+
+    def test_it_is_excused_only_directly_before_the_capture_end(self):
+        # capture.py writes it there and nowhere else. Anywhere else it is a parse_error like any other.
+        self.assertEqual(self.verdict(END, self.CUT, self.CORRUPT, capture_end('quit')), (2, False, False, False))
+        self.assertEqual(self.verdict(END, self.CUT, self.CUT, capture_end('quit')), (1, True, False, False))
+        d = trace(1500000, self.CUT) + samples(150, first=151) + [capture_end('quit')]
+        r = report(d, START, END, whole=True)
+        self.assertEqual((r['error_records'], r['capture_cut_line'], r['valid_energy']), (1, False, False))
+
+    def test_a_corrupt_line_before_it_still_costs(self):
+        self.assertEqual(self.verdict(END, self.CORRUPT, self.CUT, capture_end('quit')), (1, True, False, False))
+
+    def test_it_is_not_excused_when_the_operator_did_not_end_the_capture(self):
+        # A lost recorder is not drained and writes no cut line (#36). If a trace has one all the same, it counts.
+        for tail in ([capture_end('recorder_lost')], [capture_end('internal_error')], [capture_end('new_reason')],
+                     [capture_end(None)], []):
+            self.assertEqual(self.verdict(END, self.CUT, *tail), (1, False, True, False), tail)
+
+    def test_no_claim_is_made_about_records_that_are_not_a_whole_trace(self):
+        r = report(trace(END, self.CUT, capture_end('quit')), START, END)
+        self.assertNotIn('capture_cut_line', r)
+        self.assertEqual((r['error_records'], r['valid_energy']), (1, False))
+
+    def test_a_trace_of_nothing_but_the_two_host_records(self):
+        self.assertEqual(analyze.cut_line([self.CUT, capture_end('quit')]), 0)
+        self.assertIsNone(analyze.cut_line([capture_end('quit')]))
+        self.assertIsNone(analyze.cut_line([]))
+
+    def test_the_record_capture_writes_is_the_one_excused(self):
+        # host/capture.py against the fake port: `MARK a` is answered with the mark and the first part of a sample.
+        capture = Capture('partial')
+        capture.send('MARK a\nquit\n')
+        code, records, _, err = capture.finish()
+        self.assertEqual(code, 0, err)
+        self.assertEqual([r['type'] for r in records], ['start', 'mark', 'parse_error', 'capture_end'], err)
+        cut = records[-2]
+        self.assertIs(cut.get('cut'), True)
+        self.assertNotIn('t_us', cut)
+        self.assertEqual(self.verdict(END, cut, records[-1]), (0, True, False, True))
+        del cut['cut']  # as #23 wrote it
+        self.assertEqual(self.verdict(END, cut, records[-1]), (1, False, False, False))
 
 
 if __name__ == '__main__':

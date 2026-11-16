@@ -242,6 +242,13 @@ class ParseErrors(CaptureCase):
         self.assertNotIn('t_us', trace[1])
         self.assertEqual(echoed[-1], trace[1])
 
+    def test_only_the_line_the_ending_cut_is_marked_cut(self):
+        # Issue #39: the analyzer excuses the cut line and no other parse_error, so the record has to say which it is.
+        trace, _ = self.run_capture([b'garbage\n', b'{"type": "mark", "na\n', b'{"type": "mark", "na'])
+        self.assertEqual([(r['type'], r.get('cut')) for r in trace],
+                         [('parse_error', None), ('parse_error', None), ('parse_error', True)])
+        self.assertNotIn('cut', trace[0])
+
     def test_a_last_line_that_is_complete_but_for_its_newline_is_still_a_parse_error(self):
         # The host cannot tell a record that lacks only its newline from the first part of a longer one.
         whole = record(type='mark', name='a', t_us=5).rstrip(b'\n')
@@ -263,7 +270,8 @@ class Ending(CaptureCase):
                          [('sample', n) for n in range(1, len(samples) + 1)])
         if last == 'cut':
             cut = StreamingPort.sample(len(samples) + 1)[:StreamingPort.CUT]
-            self.assertEqual((trace[-1]['type'], trace[-1].get('raw')), ('parse_error', cut.decode()))
+            self.assertEqual((trace[-1]['type'], trace[-1].get('raw'), trace[-1].get('cut')),
+                             ('parse_error', cut.decode(), True))
 
     def test_a_quiet_port_ends_the_drain_without_waiting_for_the_bound(self):
         began = time.monotonic()

@@ -938,3 +938,66 @@ counts; no such trace exists outside the tests.
 **Evidence and its limit.** Synthetic records, and the record `capture.py`
 writes against the fake serial module (`docs/VALIDATION.md`). No Pico has
 been attached, and no real trace with a cut line has been seen.
+
+## D33 — a lost recorder's cut line is written, and nothing more is read to get it (2026-11-16)
+
+Issue #36, left open by D31. When a serial read raised, the reader thread of
+`host/capture.py` ended with the bytes it had received after the last newline
+still in its buffer, and they were not written. When the capture ended for
+any other reason that is not the operator's (a command write that failed, the
+command thread dying), the reader returned without writing them. Since D31 an
+operator's ending writes such bytes as a `parse_error`; these endings did not.
+
+**Decided.** On every ending, the bytes received after the last newline are
+written as one `parse_error` record, marked `cut`, before `capture_end`
+(REQ-021). On a
+failed ending nothing more is read: the record holds what was already in the
+host's buffer when the read raised or when the reader saw the ending. D31's
+rule that a lost recorder is not drained stands.
+
+**Why write them.** They are the last thing the recorder said, and a cable
+pulled mid-line is the likely way to lose one. A trace that drops them and
+one from a recorder lost between lines read the same. It is also one rule now
+and not two: D31 already writes these bytes for the operator.
+
+**Why it delays nothing.** REQ-016 says a failed capture ends at once. The
+record is written from the reader's own buffer, on the reader's way out: when
+its read raises, before the failure is reported; and when another thread has
+ended the capture, at the point where it used to return. No read and no wait
+is added.
+
+**Why a `parse_error`, even when the bytes parse.** D31's reason: with no
+newline the host cannot tell a whole record from the first part of a longer
+one.
+
+**Why it carries the `cut` mark.** D32 marked the record an operator's ending
+cut, and said a lost recorder wrote none. It writes one now, through the same
+call, with the same mark. The mark says what the recorder knows: these bytes
+had no newline when the reading stopped. What that costs is the analyzer's to
+say, and D32 already says it: the mark is excused only directly before an
+operator's `capture_end`, and before any other ending it counts. The
+contract's line for `cut` in `SPEC.md` is widened to every ending; the
+analyzer is not changed.
+
+**What it costs a window.** No window its `valid_energy`. The record has no
+`t_us`, so it lies after the trace's last timed record (REQ-008), and counts
+against a window that ends at that record or later. REQ-018 already refuses
+exactly those windows when the capture was lost. Such a window's
+`error_records` is one higher; its `valid_energy` was false and is false.
+
+**An operator's drain that fails.** If the port fails while an operator's
+ending is being drained, the reason recorded is still the operator's, the
+first given (D27). The bytes the drain had read are now written too, and
+being a marked line before an operator's ending, they cost no window anything
+(D32).
+
+**Not covered.** A reader thread that dies while writing a record, not while
+reading, writes no cut line: whatever stopped the write is in the way of
+another. A reader still inside a read when the main thread stops waiting for
+it, `DRAIN_S` plus a second after the ending, writes nothing after
+`capture_end` (D27).
+
+**Evidence and its limit.** Fakes in CI, and pyserial 3.5 on a pseudo-terminal
+closed mid-line by hand (`docs/VALIDATION.md`). What a pulled Pico 2 makes
+pyserial raise, and whether a read that fails has already handed over the
+bytes that arrived before it, are not established. No Pico has been attached.

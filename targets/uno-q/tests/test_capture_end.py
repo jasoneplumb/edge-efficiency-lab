@@ -284,7 +284,7 @@ class CutLastLine(unittest.TestCase):
         self.assertEqual(self.verdict(END, self.CORRUPT, self.CUT, capture_end('quit')), (1, True, False, False))
 
     def test_it_is_not_excused_when_the_operator_did_not_end_the_capture(self):
-        # A lost recorder is not drained and writes no cut line (#36). If a trace has one all the same, it counts.
+        # A lost recorder's cut line is marked too (#36). It counts: the loss it lies in already costs this window.
         for tail in ([capture_end('recorder_lost')], [capture_end('internal_error')], [capture_end('new_reason')],
                      [capture_end(None)], []):
             self.assertEqual(self.verdict(END, self.CUT, *tail), (1, False, True, False), tail)

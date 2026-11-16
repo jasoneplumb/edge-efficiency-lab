@@ -8,8 +8,9 @@ not end with one was cut short.
 
 When the operator ends the capture, the port is read until a read that began
 after the ending comes back empty, or for DRAIN_S, whichever is first, so a
-record the recorder had already sent is kept. A last line with no newline is
-written as a `parse_error` marked `cut`. A lost recorder is not drained.
+record the recorder had already sent is kept. A lost recorder is not drained:
+nothing more is read. On every ending, the bytes received after the last
+newline are written as one `parse_error` marked `cut` before `capture_end`.
 """
 import argparse, json, signal, threading, sys, time
 import serial
@@ -33,7 +34,7 @@ def main():
             try: r=json.loads(line); assert whole and isinstance(r,dict)
             except (ValueError,AssertionError):
                 r={'type':'parse_error','raw':line.decode(errors='replace')}
-                if not whole: r['cut']=True  # the ending cut it: the analyzer does not count it against a window (issue #39)
+                if not whole: r['cut']=True  # the ending cut it: before an operator's capture_end the analyzer does not count it (issue #39)
             r['host_monotonic_ns']=time.monotonic_ns()
             with w:  # nothing is written after capture_end, even by a reader that outlived the join below
                 if closed: return False
@@ -41,20 +42,22 @@ def main():
             if r.get('type')!='sample' and (r.get('name')!='heartbeat'):
                 print(json.dumps(r),flush=True)
             return True
+        def cut(buf):  # No newline came: the host cannot tell a whole record from the first part of a longer one.
+            if buf.strip(): put(buf,whole=False)
         def reader():
             buf=b=b''; until=None  # until: set once the operator has ended the capture, and when its drain gives up
             while True:
                 if until and (not b or time.monotonic()>=until): break
                 if stop.is_set():
-                    if why[0][0] not in OPERATOR: return
+                    if why[0][0] not in OPERATOR: break  # not drained: nothing more is read, and what was is kept
                     until=until or time.monotonic()+DRAIN_S
-                b=s.read(4096)
+                try: b=s.read(4096)
+                except Exception: cut(buf); raise  # the port's last bytes, written before the failure ends the capture
                 buf+=b
                 while b'\n' in buf:
                     line,buf=buf.split(b'\n',1)
                     if line.strip() and not put(line): return
-            # No newline came: the host cannot tell a whole record from the first part of a longer one.
-            if buf.strip(): put(buf,whole=False)
+            cut(buf)
         def commands():
             # Unbuffered: a daemon thread blocked in a buffered read holds a lock the interpreter needs at exit.
             for raw in iter(sys.stdin.buffer.raw.readline,b''):

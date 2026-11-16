@@ -10,8 +10,9 @@ capture ends by the operator's stdin closing, and `run_capture` checks the
 
 What is written once the capture has been told to end is here too (issue #23):
 an operator's ending is drained, for at most `DRAIN_S`, and a last line with no
-newline is a parse_error. The one capture here that does not end by a closed
-stdin is the lost recorder, which is not drained.
+newline is a parse_error. A capture that ends because the port or the host
+recorder failed is not drained: nothing more is read. The part of a line it
+had already received is written all the same (issue #36).
 """
 import contextlib
 import importlib.util
@@ -51,10 +52,15 @@ capture = load_capture()
 
 
 class FakePort:
-    """Hands the reader the given chunks, then reads as an idle port. Never fails."""
+    """Hands the reader the given chunks, then reads as an idle port. Never fails, unless given `read_fails`.
 
-    def __init__(self, chunks):
+    With `read_fails`, an exception, the read after the last chunk raises it, and the operator is never
+    told the port's data has been handled: the failure is what ends the capture, not a closed stdin.
+    """
+
+    def __init__(self, chunks, read_fails=None):
         self.chunks = list(chunks)
+        self.read_fails = read_fails
         self.opened_with = None
         self.drained = threading.Event()
 
@@ -72,6 +78,8 @@ class FakePort:
         if self.chunks:
             return self.chunks.pop(0)
         # The reader only asks again once it has handled the previous chunk.
+        if self.read_fails:
+            raise self.read_fails
         self.drained.set()
         time.sleep(.001)
         return b''
@@ -88,11 +96,11 @@ class StreamingPort(FakePort):
 
     Every read ends part-way through a sample: read n hands over the rest of
     sample n-1 and the first CUT bytes of sample n. The operator acts after
-    the third read. Writes fail if asked to.
+    the third read. Writes raise `write_fails` if given one.
     """
     CUT = 10
 
-    def __init__(self, write_fails=False):
+    def __init__(self, write_fails=None):
         super().__init__([])
         self.reads = 0
         self.write_fails = write_fails
@@ -111,8 +119,29 @@ class StreamingPort(FakePort):
 
     def write(self, data):
         if self.write_fails:
-            raise SerialException('fake: write failed')
+            raise self.write_fails
         return len(data)
+
+
+class FailsInTheDrain(FakePort):
+    """Hands over the chunks, then the first part of a line, a byte a read, and fails FAILS_AFTER_S after stdin closed.
+
+    The wait is so that the operator's ending is recorded before the port fails. A read in the drain
+    is never empty, so with a long DRAIN_S the failure is what ends it.
+    """
+    FAILS_AFTER_S = .2
+
+    def __init__(self, chunks):
+        super().__init__(chunks)
+        self.closed_at = None
+
+    def read(self, size):
+        if self.chunks or self.closed_at is None:
+            return super().read(size)
+        if time.monotonic() - self.closed_at >= self.FAILS_AFTER_S:
+            raise SerialException('fake: device disconnected')
+        time.sleep(.001)
+        return b'x'
 
 
 class Operator:
@@ -129,7 +158,10 @@ class Operator:
     def readline(self):
         if not self.port.drained.wait(10):
             raise AssertionError('the reader never drained the fake port')
-        return self.lines.pop(0) if self.lines else b''
+        if self.lines:
+            return self.lines.pop(0)
+        self.port.closed_at = time.monotonic()
+        return b''
 
 
 def record(**fields):
@@ -150,6 +182,8 @@ class CaptureCase(unittest.TestCase):
         Both are returned without the final `capture_end` record, which is checked here.
         """
         port = port or FakePort(chunks)
+        # A port whose read fails never releases the stand-in operator; let that thread go when the test is over.
+        self.addCleanup(port.drained.set)
         echoed = io.StringIO()
         with mock.patch.object(fake_serial, 'Serial', port, create=True), \
                 mock.patch.object(sys, 'argv', ['capture.py', '--port', 'fake', '--out', str(self.out)]), \
@@ -164,6 +198,16 @@ class CaptureCase(unittest.TestCase):
         self.assertEqual(end['detail'] is None, status == 0)
         self.assertEqual(echoed.pop(), end)
         return trace, echoed
+
+    def assert_whole_samples_then(self, trace, last):
+        """Samples 1, 2, 3... with none missing, then `last`: 'cut' for the sample the ending cut, or nothing."""
+        samples = trace[:-1] if last == 'cut' else trace
+        self.assertEqual([(r['type'], r.get('seq')) for r in samples],
+                         [('sample', n) for n in range(1, len(samples) + 1)])
+        if last == 'cut':
+            cut = StreamingPort.sample(len(samples) + 1)[:StreamingPort.CUT]
+            self.assertEqual((trace[-1]['type'], trace[-1].get('raw'), trace[-1].get('cut')),
+                             ('parse_error', cut.decode(), True))
 
 
 class TraceRecords(CaptureCase):
@@ -263,16 +307,6 @@ class ParseErrors(CaptureCase):
 class Ending(CaptureCase):
     """What is read once the capture has been told to end (issue #23)."""
 
-    def assert_whole_samples_then(self, trace, last):
-        """Samples 1, 2, 3... with none missing, then `last`: 'cut' for the sample the ending cut, or nothing."""
-        samples = trace[:-1] if last == 'cut' else trace
-        self.assertEqual([(r['type'], r.get('seq')) for r in samples],
-                         [('sample', n) for n in range(1, len(samples) + 1)])
-        if last == 'cut':
-            cut = StreamingPort.sample(len(samples) + 1)[:StreamingPort.CUT]
-            self.assertEqual((trace[-1]['type'], trace[-1].get('raw'), trace[-1].get('cut')),
-                             ('parse_error', cut.decode(), True))
-
     def test_a_quiet_port_ends_the_drain_without_waiting_for_the_bound(self):
         began = time.monotonic()
         with mock.patch.object(capture, 'DRAIN_S', 5.0):
@@ -293,13 +327,74 @@ class Ending(CaptureCase):
         self.assertGreater(len(trace), 3)
 
     def test_a_lost_recorder_is_not_drained(self):
-        # REQ-016: it ends at once. With DRAIN_S this long, a drain would show as a second of samples and a cut line.
-        port = StreamingPort(write_fails=True)
+        # REQ-016: it ends at once. With DRAIN_S this long, a drain would show as a second of samples.
+        port = StreamingPort(write_fails=SerialException('fake: write failed'))
         began = time.monotonic()
         with mock.patch.object(capture, 'DRAIN_S', 1.0):
             trace, _ = self.run_capture([], port=port, say=b'MARK a\n', reason='recorder_lost', status=1)
         self.assertLess(time.monotonic() - began, .9)
-        self.assert_whole_samples_then(trace, None)
+        # Issue #36: the first bytes of the sample the host was part-way through are kept. They were dropped.
+        self.assert_whole_samples_then(trace, 'cut')
+
+
+class LostMidLine(CaptureCase):
+    """Issue #36: the bytes received after the last newline are written when the port or the host recorder fails.
+
+    They are the last thing the recorder said. Nothing more is read to get them, so the ending is not delayed.
+    """
+    PART = b'{"type": "mark", "na'
+
+    def assert_part_is_kept(self, read_fails, reason):
+        port = FakePort([record(type='mark', name='a', t_us=5), self.PART], read_fails=read_fails)
+        began = time.monotonic()
+        with mock.patch.object(capture, 'DRAIN_S', 5.0):
+            trace, echoed = self.run_capture([], port=port, reason=reason, status=1)
+        self.assertLess(time.monotonic() - began, .9)
+        self.assertEqual([r['type'] for r in trace], ['mark', 'parse_error'])
+        self.assertEqual(trace[1]['raw'], self.PART.decode())
+        # Marked as the operator's cut line is (issue #39). The analyzer excuses the mark only before an operator's ending.
+        self.assertIs(trace[1]['cut'], True)
+        self.assertIsInstance(trace[1]['host_monotonic_ns'], int)
+        self.assertNotIn('t_us', trace[1])
+        # The operator is shown it, before the capture_end that run_capture has taken off.
+        self.assertEqual(echoed[-1], trace[1])
+
+    def test_a_read_that_fails_mid_line_keeps_the_part_received(self):
+        self.assert_part_is_kept(SerialException('fake: device disconnected'), 'recorder_lost')
+
+    def test_a_read_that_fails_with_another_exception_keeps_it_too(self):
+        # What pyserial raises when a Pico is unplugged is not established; anything else is an internal_error.
+        self.assert_part_is_kept(RuntimeError('fake: reader bug'), 'internal_error')
+
+    def test_a_command_thread_that_dies_keeps_the_part_received(self):
+        port = StreamingPort(write_fails=RuntimeError('fake: writer bug'))
+        began = time.monotonic()
+        with mock.patch.object(capture, 'DRAIN_S', 1.0):
+            trace, _ = self.run_capture([], port=port, say=b'MARK a\n', reason='internal_error', status=1)
+        self.assertLess(time.monotonic() - began, .9)
+        self.assert_whole_samples_then(trace, 'cut')
+
+    def test_a_port_lost_between_lines_adds_no_record(self):
+        for tail in (b'', b' \r'):
+            port = FakePort([record(type='mark', name='a', t_us=5) + tail],
+                            read_fails=SerialException('fake: device disconnected'))
+            trace, _ = self.run_capture([], port=port, reason='recorder_lost', status=1)
+            self.assertEqual([r['type'] for r in trace], ['mark'])
+            self.out.unlink()
+
+    def test_a_line_that_is_complete_but_for_its_newline_is_still_a_parse_error(self):
+        whole = record(type='mark', name='a', t_us=5).rstrip(b'\n')
+        port = FakePort([whole], read_fails=SerialException('fake: device disconnected'))
+        trace, _ = self.run_capture([], port=port, reason='recorder_lost', status=1)
+        self.assertEqual([(r['type'], r.get('raw')) for r in trace], [('parse_error', whole.decode())])
+
+    def test_a_port_that_fails_during_an_operators_drain_keeps_the_part_received(self):
+        # The operator's ending came first, so it is the reason recorded; the bytes the drain had read are kept.
+        port = FailsInTheDrain([record(type='mark', name='a', t_us=5)])
+        with mock.patch.object(capture, 'DRAIN_S', 5.0):
+            trace, _ = self.run_capture([], port=port)
+        self.assertEqual([r['type'] for r in trace], ['mark', 'parse_error'])
+        self.assertEqual(set(trace[1]['raw']), {'x'})
 
 
 class ExistingTrace(CaptureCase):

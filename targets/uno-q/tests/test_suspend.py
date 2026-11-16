@@ -10,6 +10,11 @@ state name to mem_sleep moves the brackets, and writing "mem" to state blocks
 until resume. Whether the UNO Q's image behaves that way is measured on the
 board (#10), not here. The script is not run as root, sleeps for no real time
 and suspends nothing.
+
+The fake kernel counts the writes it receives (issue #52). One write(2) from
+the script is one entry in its log, whether it arrives through `os.write` or
+through Python's buffered file objects, which the fake leaves as they are:
+what they do with a write the kernel refuses is theirs, not imitated here.
 """
 import contextlib
 import importlib.util
@@ -68,7 +73,7 @@ class FakeKernel:
 
     def __init__(self, root, mem_sleep='s2idle [deep]', state='freeze mem', suspended_ns=12_500_000_000,
                  honours_selection=True, boot_id='11111111-2222-3333-4444-555555555555',
-                 boot_id_after=None, state_write_fails=None):
+                 boot_id_after=None, state_write_fails=None, mem_sleep_write_fails=None):
         self.root = pathlib.Path(root)
         self.clock = FakeClock()
         self.suspended_ns = suspended_ns
@@ -76,7 +81,10 @@ class FakeKernel:
         self.boot_id = boot_id
         self.boot_id_after = boot_id_after
         self.state_write_fails = state_write_fails
+        self.mem_sleep_write_fails = mem_sleep_write_fails
         self.log = []
+        self.fds = {}  # the descriptors the script holds open: number -> file name
+        self.next_fd = 1000
         stats = self.root / 'suspend_stats'
         stats.mkdir()
         (stats / 'success').write_text('4\n')
@@ -94,7 +102,9 @@ class FakeKernel:
     def write(self, name, data):
         self.log.append((name, data))
         value = data.strip()
-        if name == 'mem_sleep':
+        if name == 'mem_sleep' and self.mem_sleep_write_fails:
+            raise self.mem_sleep_write_fails
+        elif name == 'mem_sleep':
             offered = self.selected().replace('[', '').replace(']', '').split()
             if self.honours_selection and value in offered:
                 (self.root / 'mem_sleep').write_text(
@@ -114,14 +124,63 @@ class FakeKernel:
         else:
             raise AssertionError('unexpected write to %s: %r' % (name, data))
 
+    def count(self, name):
+        """How many writes to that file the kernel received, refused ones included."""
+        return sum(1 for entry in self.log if entry != 'sync' and entry[0] == name)
+
+    def failures(self):
+        return (self.root / 'suspend_stats' / 'fail').read_text().strip()
+
+    def os_open(self, path, flags, *args, **kwargs):
+        """Stands in for os.open: a descriptor on a file of the fake /sys/power, for writing only."""
+        path = pathlib.Path(path)
+        if path.parent != self.root:
+            raise AssertionError('open outside the fake /sys/power: %s' % path)
+        if flags != os.O_WRONLY:
+            # O_CREAT would make a file the kernel does not offer; nothing is read through a descriptor.
+            raise AssertionError('unexpected flags opening %s: %#o' % (path, flags))
+        if not path.exists():
+            raise FileNotFoundError(2, 'No such file or directory', str(path))
+        self.next_fd += 1
+        self.fds[self.next_fd] = path.name
+        return self.next_fd
+
+    def os_write(self, fd, data):
+        """Stands in for os.write: one call is one write(2), and the kernel sees it at once."""
+        if fd not in self.fds:
+            raise AssertionError('write to a descriptor the fake did not open: %r' % (fd,))
+        if not isinstance(data, bytes):
+            raise TypeError("a bytes-like object is required, not '%s'" % type(data).__name__)
+        self.write(self.fds[fd], data.decode())
+        return len(data)
+
+    def os_close(self, fd):
+        if fd not in self.fds:
+            raise AssertionError('close of a descriptor the fake did not open: %r' % (fd,))
+        del self.fds[fd]
+
     def path_class(kernel):
         """A Path whose writes under the fake root go to this kernel, and which serves its boot ID."""
+        class SysfsFile(io.RawIOBase):
+            """The unbuffered file under Python's buffered writer: each write(2) goes to the kernel."""
+
+            def __init__(self, name):
+                self.name = name
+
+            def writable(self):
+                return True
+
+            def write(self, data):
+                kernel.write(self.name, bytes(data).decode())
+                return len(data)
+
         class SysfsPath(type(pathlib.Path())):
             def write_text(self, data, *args, **kwargs):
                 if self.parent != kernel.root:
                     raise AssertionError('write outside the fake /sys/power: %s' % self)
-                kernel.write(self.name, data)
-                return len(data)
+                # The objects open(path, 'w') builds, over the fake's file. Their buffering is Python's own.
+                with io.TextIOWrapper(io.BufferedWriter(SysfsFile(self.name)), encoding='utf-8') as f:
+                    return f.write(data)
 
             def read_text(self, *args, **kwargs):
                 if str(self) == BOOT_ID:
@@ -146,6 +205,9 @@ class SuspendCase(unittest.TestCase):
                 mock.patch.object(suspend, 'time', kernel.clock), \
                 mock.patch.object(suspend.os, 'geteuid', lambda: euid, create=True), \
                 mock.patch.object(suspend.os, 'sync', lambda: kernel.log.append('sync')), \
+                mock.patch.object(suspend.os, 'open', kernel.os_open), \
+                mock.patch.object(suspend.os, 'write', kernel.os_write), \
+                mock.patch.object(suspend.os, 'close', kernel.os_close), \
                 mock.patch.object(sys, 'argv', ['suspend.py', *argv]), contextlib.redirect_stdout(out):
             try:
                 suspend.main()
@@ -257,6 +319,51 @@ class Refusals(SuspendCase):
         self.assertEqual(before['phase'], 'before')
         self.assertEqual(failed, dict(error='suspend-failed', mode='deep', detail='OSError: [Errno 22] Invalid argument'))
         self.assertEqual(k.log[-1], ('state', 'mem\n'))
+
+    def test_a_suspend_the_kernel_refuses_is_asked_for_once(self):
+        # On the board, 2026-11-16, each refused `deep` left two `PM: suspend entry (deep)` lines and added 2
+        # to suspend_stats/fail; one `echo mem > /sys/power/state` left one line and added 1 (#28, #52).
+        k = self.kernel(state_write_fails=OSError(22, 'Invalid argument'))
+        with self.assertRaises(SystemExit) as raised:
+            self.run_script(k, 'deep')
+        self.assertEqual(raised.exception.code, 1)
+        self.assertEqual(k.count('state'), 1)
+        self.assertEqual(k.failures(), '1')
+        self.assertEqual(k.log, [('mem_sleep', 'deep\n'), 'sync', ('state', 'mem\n')])
+        self.assertEqual(k.fds, {})  # and the descriptor is closed
+
+    def test_a_selection_the_kernel_refuses_is_asked_for_once(self):
+        # Still a traceback, by decision (D34): what is held to here is that the kernel got one write.
+        k = self.kernel(mem_sleep='[s2idle] deep', mem_sleep_write_fails=OSError(22, 'Invalid argument'))
+        with self.assertRaises(OSError) as raised:
+            self.run_script(k, 'deep')
+        self.assertEqual(raised.exception.errno, 22)
+        self.assertEqual(self.printed, [])
+        self.assertEqual(k.log, [('mem_sleep', 'deep\n')])
+        self.assertEqual(k.selected(), '[s2idle] deep')
+        self.assertEqual(k.fds, {})
+
+    def test_the_fake_receives_a_refused_buffered_write_twice(self):
+        # That the two tests above can fail (D5): the write the script used to make, `Path.write_text`, reaches
+        # the fake kernel twice when refused, once at the flush and once more when the file is closed.
+        for name, refusal in (('state', 'state_write_fails'), ('mem_sleep', 'mem_sleep_write_fails')):
+            k = self.kernel(**{refusal: OSError(22, 'Invalid argument')})
+            with self.assertRaises(OSError):
+                (k.path_class()(k.root) / name).write_text('mem\n')
+            self.assertEqual(k.count(name), 2, name)
+            self.assertEqual(k.failures(), '2' if name == 'state' else '0')  # the doubled counter of #52
+        k = self.kernel()
+        (k.path_class()(k.root) / 'state').write_text('mem\n')
+        self.assertEqual(k.count('state'), 1)  # a write the kernel accepts is made once either way
+
+    def test_every_write_is_one_unbuffered_write_and_its_descriptor_is_closed(self):
+        k = self.kernel(mem_sleep='[s2idle] deep')
+        opened = []
+        k.os_open = lambda path, flags, *a, _open=k.os_open: opened.append(pathlib.Path(path).name) or _open(path, flags, *a)
+        self.run_script(k, 'deep')
+        self.assertEqual(opened, ['mem_sleep', 'state'])
+        self.assertEqual(k.log, [('mem_sleep', 'deep\n'), 'sync', ('state', 'mem\n')])
+        self.assertEqual(k.fds, {})
 
     def test_the_script_run_as_the_operator_runs_it_refuses_without_a_traceback(self):
         if not hasattr(os, 'geteuid') or os.geteuid() == 0:

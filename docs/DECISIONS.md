@@ -1266,3 +1266,38 @@ clock and a made-up board, and 61 single mutations of which 60 fail the suite
 and one is equivalent (`docs/VALIDATION.md`). **The orchestrator has not run
 against a board or against adb.** No adb command was run while it was
 written.
+
+## D38 — a write to `/sys/power` is one unbuffered write (2026-11-16)
+
+Issue #52. `target/suspend.py` asked for the suspend with
+`(P/'state').write_text('mem\n')`, a buffered write. When the kernel refused
+it, the write failed at the flush and Python made it again on closing the
+file. Every refused `deep` trial of 2026-11-16 shows two
+`PM: suspend entry (deep)` lines and `fail` at 2 (#28); the second request was
+the script's, not the kernel's.
+
+**Decision.** The suspend request and the `mem_sleep` selection are each one
+`os.open(..., O_WRONLY)` and one `os.write`, with the descriptor closed
+whether or not the write raises. One request from the script is one request
+to the kernel, so a failure counter counts attempts, and a script that has
+reported a refusal cannot then suspend the board on a retry it did not ask
+for. This changes an imported file (D25): one four-line function and its two
+call sites, in the file's own style.
+
+**The fake.** The fake kernel counts every write it receives and can refuse
+either one. Its `write_text` route supplies only the unbuffered file and
+leaves Python's buffered objects as they are, so the double write the tests
+can fail on is Python's and is not imitated.
+
+**Not covered.** A `mem_sleep` write that raises is still a traceback (D34).
+A short write is not checked for. The file is opened without `O_TRUNC`, which
+`write_text` passed; that this makes no difference to a sysfs attribute is
+assumed, not measured. `target/trial.py` and `target/snapshot.py` write to `/sys` the
+same buffered way and are not changed here (#54).
+
+**Evidence and its limit.** Tests written first and seen to fail, six
+mutations, and a hand run against a temporary file and a closed pipe on
+macOS (`docs/VALIDATION.md`). **The fake only**: the changed script has not
+run on the board, and that a refused `deep` then shows one entry and `fail`
+rising by 1 is a candidate until a trial shows it. The single shell write
+that showed one entry is a report on #28 with no record in this repository.

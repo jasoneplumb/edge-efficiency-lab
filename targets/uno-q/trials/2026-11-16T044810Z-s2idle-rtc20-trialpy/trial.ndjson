@@ -1,0 +1,11 @@
+{"mode": "s2idle", "alarm_s": 20, "mem_sleep": "s2idle [deep]", "usb_state": "configured", "type": "start", "uptime_s": 37.33}
+{"wakealarm": "1469", "type": "alarm_armed", "uptime_s": 37.35}
+{"exit_status": 0, "suspend_stats": {"fail": "0", "failed_freeze": "0", "failed_prepare": "0", "failed_resume": "0", "failed_resume_early": "0", "failed_resume_noirq": "0", "failed_suspend": "0", "failed_suspend_late": "0", "failed_suspend_noirq": "0", "last_failed_dev": "", "last_failed_errno": "0", "last_failed_step": "", "success": "1"}, "usb_state": "not attached", "type": "suspend_returned", "uptime_s": 58.39}
+{"after_s": 5, "usb_state": "not attached", "type": "observe", "uptime_s": 63.4}
+{"after_s": 10, "usb_state": "not attached", "type": "observe", "uptime_s": 68.42}
+{"after_s": 15, "usb_state": "not attached", "type": "observe", "uptime_s": 73.44}
+{"after_s": 20, "usb_state": "not attached", "type": "observe", "uptime_s": 78.46}
+{"after_s": 25, "usb_state": "not attached", "type": "observe", "uptime_s": 83.48}
+{"after_s": 30, "usb_state": "not attached", "type": "observe", "uptime_s": 88.5}
+{"mode": "s2idle", "usb_state_end": "not attached", "mem_sleep_end": "s2idle [deep]", "pass": true, "checks": {"suspend_exit_zero": true, "after_record": true, "same_boot": true, "suspended_positive": true, "success_rose_by_one": true, "fail_unchanged": true}, "estimated_suspended_s": 19.858043429, "type": "verdict", "uptime_s": 88.52}
+{"reason": "usb_state_end is 'not attached', not configured", "type": "reboot", "uptime_s": 88.52}

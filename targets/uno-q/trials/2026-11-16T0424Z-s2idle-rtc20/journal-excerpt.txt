@@ -1,0 +1,20 @@
+Dec 10 21:58:05.870728 uno-q kernel: PM: suspend entry (s2idle)
+Dec 10 21:58:24.414689 uno-q kernel: Freezing user space processes
+Dec 10 21:58:24.418420 uno-q kernel: Freezing user space processes completed (elapsed 0.002 seconds)
+Dec 10 21:58:24.419697 uno-q kernel: Freezing remaining freezable tasks
+Dec 10 21:58:24.419851 uno-q kernel: Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+Dec 10 21:58:24.420823 uno-q kernel: printk: Suspending console(s) (use no_console_suspend to debug)
+Dec 10 21:58:24.424676 uno-q kernel: dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+Dec 10 21:58:24.426350 uno-q adbd[610]: 12-10 21:58:24.416   610   625 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_DISABLE
+Dec 10 21:58:24.448536 uno-q kernel: PM: suspend exit
+Dec 10 21:58:54.964115 uno-q kernel: dwc3 4e00000.usb: request 000000008bed0123 was not queued to ep0out
+Dec 10 21:59:17.233198 uno-q kernel: dwc3 4e00000.usb: request 00000000c5485ddc was not queued to ep0out
+Dec 10 21:59:17.709340 uno-q adbd[1228]: 12-10 21:59:17.707  1228  1233 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_BIND
+Dec 10 21:59:37.351697 uno-q adbd[1228]: 12-10 21:59:37.351  1228  1233 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_UNBIND
+Dec 10 21:59:37.358668 uno-q kernel: dwc3 4e00000.usb: request 00000000b0212866 was not queued to ep0out
+Dec 10 21:59:38.418692 uno-q adbd[1228]: 12-10 21:59:38.418  1228  1291 W adbd    : usb.cpp:279 timed out while waiting for FUNCTIONFS_BIND, trying again
+Dec 10 21:59:39.377521 uno-q adbd[1228]: 12-10 21:59:39.377  1228  1292 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_BIND
+Dec 10 22:00:02.727951 uno-q systemd[1]: eel-trial-1794803090.service: Deactivated successfully.
+Dec 10 22:00:02.728856 uno-q systemd[1]: Stopped eel-trial-1794803090.service - [systemd-run] /usr/bin/sh /home/arduino/eel-trials/trial.sh s2idle 20 /home/arduino/eel-trials/2026-11-16T0424Z-s2idle-r
+Dec 10 22:00:02.729769 uno-q systemd[1]: eel-trial-1794803090.service: Consumed 1.335s CPU time, 6.8M memory peak.
+Dec 10 22:00:02.841139 uno-q kernel: dwc3 4e00000.usb: request 00000000d9def60e was not queued to ep0out

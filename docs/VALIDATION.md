@@ -283,3 +283,29 @@ python3 -c 'import ast,sys; [ast.parse(open(p, encoding="utf-8").read(), p) for 
 ```
 
 The byte-identity check needs the archive: compare `shasum -a 256` of each unpacked file with `git cat-file blob <import-commit>:targets/uno-q/<path> | shasum -a 256`.
+
+## First suspend trials on the board, without the fixture (issues #10, #27, #28, #29)
+
+2026-11-16 UTC. One Arduino UNO Q, soc serial `2707241677`, 4 GB variant, Debian 13.2, kernel `6.16.7-g0dd6551ae96b`, core `arduino:zephyr` 0.52.0, powered and controlled from a Mac over its USB-C port with adb. **No fixture was attached**: no INA228, no Pico 2, nothing on the headers. So there is **no power figure, no observed wake pulse and no microcontroller observation** in anything below, and none of it meets AC-003, which needs all three. Each trial armed a 20 s RTC alarm and ran `targets/uno-q/target/suspend.py`. The compact record of each trial (the script's output, the step log, the suspend counters and an excerpt of the kernel log) is in `targets/uno-q/trials/<name>/`; the full journals are on the bench host only.
+
+Before the first trial the board's default configuration was captured (issue #15), and one change was made to it: the `arduino` account had no password and a forced change, and its password was set so that `sudo` would work.
+
+| Trial | State asked for | Outcome | Same boot | Suspended (est.) | `success` / `fail` after |
+| --- | --- | --- | --- | --- | --- |
+| `0017Z` | s2idle | kernel log shows entry and exit about 19 s apart; **no record**, it was written to `/tmp` and lost | not recorded | not recorded | not recorded |
+| `0031Z` | s2idle | resumed | yes | 18.2 s | 1 / 0 |
+| `0034Z` | s2idle | resumed | yes | 18.1 s | 1 / 0 |
+| `0424Z` | s2idle | resumed | yes | 17.7 s | 1 / 0 |
+| `0427Z` | deep | **refused**, `OSError 22` | n/a | none | 0 / 2 |
+| `044015Z` | deep | **refused**, `OSError 22` | n/a | none | 0 / 2 |
+| `044258Z` | deep | **refused**, `OSError 22` | n/a | none | 0 / 2 |
+| `044539Z` | deep | **refused**, `OSError 22` | n/a | none | 0 / 2 |
+| `044810Z` | s2idle, through `trial.py` | resumed, verdict `pass` | yes | 19.9 s | 1 / 0 |
+| `045130Z` | s2idle, through `trial.py` | resumed, verdict `pass` | yes | 20.3 s | 1 / 0 |
+
+- **s2idle with an RTC wake: MEASURED, 5 of 5 with a record.** The wakeup-source table shows one event on the RTC after the `0031Z` trial. Not measured: a wake from GPIO36, and whether s2idle lowers the board's power at all.
+- **deep: MEASURED as not enterable on this image, 4 of 4.** `/sys/power/mem_sleep` reads `s2idle [deep]`, so deep is offered and is the default. Writing `mem` with deep selected returns `EINVAL`; `last_failed_errno` is `-22` and no per-step failure counter moves. The kernel log reaches `Disabling non-boot CPUs`, then at once `Enabling non-boot CPUs` and `PM: suspend exit`. Each attempt shows two `PM: suspend entry (deep)` lines and leaves `fail` at 2. **Not established**: the cause, and what issues the second attempt. The boot log's `psci: [Firmware Bug]: failed to set PC mode: -3` is a candidate, not a finding.
+- **The USB device port is lost on every attempt, 10 of 10, including the refused deep ones.** After each attempt the host no longer sees the board on USB. In the nine trials with a step log, `/sys/class/udc/4e00000.usb/state` reads `not attached` and stays so. Tried from the board and observed for 20 to 30 s each, none restoring it: waiting, rebinding the gadget, restarting `adbd`, and rebinding the `dwc3` platform driver. A reboot restores it. In the first three trials the board had to be power-cycled by hand, because the wrapper of the time was killed when it restarted `adbd` (it ran inside `adbd`'s cgroup) before it reached its own reboot step.
+- **Read from the live image, not from upstream:** `gpio-keys` has `key-volume-down` on GPIO 36, active-low, with `wakeup-source`, and its `power/wakeup` attribute is `enabled` as shipped. Whether a pulse there wakes the board is **not measured**.
+- **`targets/uno-q/target/trial.py`: RUN TWICE on the board** (`044810Z`, and `045130Z` after a cleanup of the file): verdict `pass` both times, 19.9 s and 20.3 s suspended. Both ran before the review fixes that added the `wrapper_completed` and `sleep_selection_restored` checks and the wrapper's own error handling; **those paths have run only against the fake**. In each, all six checks then present were true, the USB state recorded as `not attached`, the board rebooted by the wrapper and back on adb with `mem_sleep` at its default. Its 15 tests run against a fake `/sys` in CI; `python3 -m unittest discover -s targets/uno-q/tests` runs 113 tests: **PASS**, Python 3.15.2 on macOS.
+- **Not covered**: a refused suspend through `trial.py` on the board (the four deep refusals used the earlier shell wrapper); more than one unit, image or power source; anything with the board powered from the 5 V header as the procedure requires.

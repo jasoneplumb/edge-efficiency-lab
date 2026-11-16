@@ -28,6 +28,8 @@ In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
    - Bring up the Pico 2 recorder and measure its timing (#8).
    - Bring up the STM32 wake sketch (#9).
    - Survey the Linux image: sleep states and the wake key (#10).
+     Measured 2026-11-16 without the fixture: s2idle resumes on an RTC alarm, deep cannot be entered on this image (#28), and the USB port is lost on every attempt (#27). Trials run through `target/trial.py` (#29). The `evtest` pulse check is still open.
+   - No INA228 is on the bench: the sensor-dependent work is collected in #30, and wake and continuity trials without it are #31.
 3. **Phase 3: measurement.**
    - Idle baseline and external wake (#11).
    - Microcontroller wake and STM32 continuity (#12).

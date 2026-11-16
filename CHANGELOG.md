@@ -20,6 +20,10 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 - `docs/DECISIONS.md` D26: the inherited ESP32 bench is removed and `tools/` is kept as bench practice
 - Issues #1 to #14: importing the archive, two defects and the test gaps found reading it, checking its cited facts, hardware bring-up, and the three measurement phases
 
+- `targets/uno-q/target/trial.py`: one suspend trial recorded to disk, ending in one JSON verdict, with an optional reboot when the USB port is lost (`SPEC.md` REQ-017, `docs/DECISIONS.md` D28), and its tests
+- `targets/uno-q/trials/`: the compact records of the first ten suspend trials on a UNO Q, 2026-11-16, run without the fixture. s2idle resumed on an RTC alarm 5 times of 5 with a record; deep was refused 4 times of 4 (#28); the USB device port was lost every time (#27). No power figure
+- Issues #27 to #31: the lost USB port, deep suspend refused, the trial wrapper, the work that waits on the INA228, and wake trials without it
+
 ### Fixed
 - `targets/uno-q/host/analyze.py`: a `parse_error` record is placed between the timed records written before and after it and counted only in windows that span overlaps. One corrupt line anywhere in a trace used to make `valid_energy` false for every window (#3)
 - `targets/uno-q/host/capture.py`: a lost recorder ends the capture at once with exit status 1, where it used to stop recording and wait for the operator's next line. Every capture now ends with a `capture_end` record naming the reason, so a trace without one is known to be truncated (SPEC REQ-016, D27). The first change to an imported file. Tested against a fake serial module and, by hand, pyserial 3.5 on a pseudo-terminal; not against a Pico (#4)

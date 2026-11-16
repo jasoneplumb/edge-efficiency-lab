@@ -21,6 +21,7 @@ REQ-012 The target script enters the requested suspend state only if the running
 REQ-013 The target script reports, before and after the suspend: boot ID, boot-time and monotonic clocks, suspend statistics, and the selected state; and from them the suspended duration and whether the boot ID is unchanged.
 REQ-014 Every recorded run names the board revision, RAM variant, image, kernel, boot firmware and Arduino core version it ran on.
 REQ-015 The device under test is not modified: no PCB changes and no PMIC register writes.
+REQ-017 A suspend trial on the target is run by a wrapper that writes each step and the target script's output to persistent storage as it happens, restores the sleep selection it found, and ends with one JSON verdict naming each check: the wrapper itself completed, the sleep selection found is the one selected at the end, the script exited zero, an after-record exists, the boot ID is unchanged, the suspended time is positive, the success counter rose by one, and the failure counter did not rise. The verdict covers the Linux side only and makes no claim about power, the wake pin or the microcontroller.
 
 ## Contracts
 Records: `start` (configuration and input levels), `sample`, `event` (name, level), `mark` (name), `acq_error`, `command_error`, and the host's `parse_error` and `capture_end`. All but the host's two carry `t_us`, microseconds on the recorder's clock.
@@ -48,6 +49,8 @@ AC-005 Endurance: the result of 100 consecutive cycles per configuration is repo
 Per-rail power inside the device, sub-millisecond transients and true peak current, unattended cycling, and production reliability claims.
 
 ## Open decisions
+- Whether `deep` stays in scope. The first target's image offers it and cannot enter it (#28); until that changes, trials on it run in s2idle only, reported as s2idle (REQ-012).
+- The control path for trials. adb over USB does not survive a suspend on the first target (#27); the wrapper reboots to recover it, which costs a reboot per trial.
 - Whether the energy integral uses each sample's emit time or its conversion start time (#8).
 - The accuracy the lab claims, set by calibration (#7).
 - Whether the recorder stays MicroPython with polling or moves to C with a hardware timer.

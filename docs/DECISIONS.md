@@ -670,3 +670,41 @@ pseudo-terminal by hand (`docs/VALIDATION.md`). No Pico has been unplugged.
 
 This is the first change to an imported file. It reads as a diff against the
 import, as D25 requires; the file's dense style is kept.
+
+## D28 — a trial records to disk and reboots to get its control path back; the trials' records are committed (2026-11-16)
+
+Issue #29. The first trials on the board showed two things a hand-run trial
+cannot survive: the USB device port does not return after a suspend attempt
+(#27), and `suspend.py` prints its record to stdout, so a record held in
+`/tmp` or in a dropped adb session is gone.
+
+`targets/uno-q/target/trial.py` wraps `suspend.py`, which is unchanged. It
+writes each step as one JSON line under a new output directory, synced as it
+goes; keeps the script's stdout and stderr; restores the `mem_sleep`
+selection it found; and ends with one JSON verdict in which every check is
+named, so a failure says which condition failed.
+
+**Reboot as the recovery, and only on request.** With `--reboot-if-usb-lost`
+the wrapper reboots the board when the USB controller is not `configured` at
+the end. Rebinding the gadget, restarting `adbd` and rebinding `dwc3` were
+tried on the board and restored nothing, so they are not carried into the
+wrapper: recovery steps that do not recover are 70 seconds of noise per trial.
+A reboot loses the suspend counters and anything unsynced, which is why the
+record is on disk before it happens.
+
+**It runs as its own unit.** Started from an adb shell it lives in `adbd`'s
+cgroup and dies with it. `systemd-run` is in the docstring for that reason.
+
+**The trials' compact records are committed** under
+`targets/uno-q/trials/`. benchseed kept no evidence directories; this
+repository's rule is that no figure is written without the trace that
+produced it, and `docs/VALIDATION.md` now cites these. They are small, and
+they are records, not code: the review prompt already skips `*.ndjson`. Full
+journals stay on the bench host.
+
+**The verdict is deliberately narrow.** It is the part of AC-003 that Linux
+can report about itself. A `pass` from it is not a passed trial by AC-003,
+which also needs one observed wake pulse and a valid energy window.
+
+**Not decided here.** Whether deep stays in scope (#28), and the supported
+control path for trials on header power (#27).

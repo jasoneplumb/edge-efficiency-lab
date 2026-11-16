@@ -1,0 +1,11 @@
+Dec 10 18:09:10.142145 uno-q kernel: PM: suspend entry (s2idle)
+Dec 10 18:09:29.181336 uno-q kernel: Freezing user space processes
+Dec 10 18:09:29.181837 uno-q kernel: Freezing user space processes completed (elapsed 0.002 seconds)
+Dec 10 18:09:29.182309 uno-q kernel: Freezing remaining freezable tasks
+Dec 10 18:09:29.182411 uno-q kernel: Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+Dec 10 18:09:29.182483 uno-q kernel: printk: Suspending console(s) (use no_console_suspend to debug)
+Dec 10 18:09:29.182560 uno-q kernel: dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+Dec 10 18:09:29.215750 uno-q kernel: PM: suspend exit
+Dec 10 18:09:59.680095 uno-q kernel: dwc3 4e00000.usb: request 0000000011421a4a was not queued to ep0out
+Dec 10 18:10:21.927608 uno-q kernel: dwc3 4e00000.usb: request 00000000ebbb1a72 was not queued to ep0out
+Dec 10 18:10:22.321763 uno-q adbd[1224]: 12-10 18:10:22.320  1224  1230 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_BIND

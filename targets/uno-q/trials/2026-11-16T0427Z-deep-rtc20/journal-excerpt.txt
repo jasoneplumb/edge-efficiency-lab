@@ -1,0 +1,43 @@
+Dec 10 22:00:33.538704 uno-q kernel: PM: suspend entry (deep)
+Dec 10 22:00:34.583830 uno-q kernel: Freezing user space processes
+Dec 10 22:00:34.584161 uno-q kernel: Freezing user space processes completed (elapsed 0.002 seconds)
+Dec 10 22:00:34.590949 uno-q kernel: Freezing remaining freezable tasks
+Dec 10 22:00:34.591062 uno-q kernel: Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+Dec 10 22:00:34.591119 uno-q kernel: printk: Suspending console(s) (use no_console_suspend to debug)
+Dec 10 22:00:34.591189 uno-q kernel: dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+Dec 10 22:00:34.592302 uno-q kernel: Disabling non-boot CPUs ...
+Dec 10 22:00:34.592603 uno-q kernel: psci: CPU3 killed (polled 0 ms)
+Dec 10 22:00:34.592839 uno-q kernel: psci: CPU2 killed (polled 4 ms)
+Dec 10 22:00:34.593035 uno-q kernel: psci: CPU1 killed (polled 0 ms)
+Dec 10 22:00:34.593125 uno-q kernel: Enabling non-boot CPUs ...
+Dec 10 22:00:34.593358 uno-q kernel: CPU1 is up
+Dec 10 22:00:34.593553 uno-q kernel: CPU2 is up
+Dec 10 22:00:34.593764 uno-q kernel: CPU3 is up
+Dec 10 22:00:34.610418 uno-q kernel: PM: suspend exit
+Dec 10 22:00:34.610533 uno-q kernel: PM: suspend entry (deep)
+Dec 10 22:01:01.675256 uno-q kernel: Freezing user space processes
+Dec 10 22:01:01.676145 uno-q kernel: Freezing user space processes completed (elapsed 0.002 seconds)
+Dec 10 22:01:01.676332 uno-q kernel: Freezing remaining freezable tasks
+Dec 10 22:01:01.676377 uno-q kernel: Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+Dec 10 22:01:01.676552 uno-q kernel: printk: Suspending console(s) (use no_console_suspend to debug)
+Dec 10 22:01:01.676850 uno-q kernel: dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+Dec 10 22:01:01.677856 uno-q kernel: Disabling non-boot CPUs ...
+Dec 10 22:01:01.678149 uno-q kernel: psci: CPU3 killed (polled 0 ms)
+Dec 10 22:01:01.678347 uno-q kernel: psci: CPU2 killed (polled 4 ms)
+Dec 10 22:01:01.678571 uno-q kernel: psci: CPU1 killed (polled 4 ms)
+Dec 10 22:01:01.678619 uno-q kernel: Enabling non-boot CPUs ...
+Dec 10 22:01:01.678820 uno-q kernel: CPU1 is up
+Dec 10 22:01:01.679024 uno-q kernel: CPU2 is up
+Dec 10 22:01:01.679886 uno-q kernel: CPU3 is up
+Dec 10 22:01:01.703291 uno-q kernel: PM: suspend exit
+Dec 10 22:01:32.288963 uno-q kernel: dwc3 4e00000.usb: request 00000000cb2b0e94 was not queued to ep0out
+Dec 10 22:01:54.543992 uno-q kernel: dwc3 4e00000.usb: request 00000000bbae78fc was not queued to ep0out
+Dec 10 22:01:54.983894 uno-q adbd[1230]: 12-10 22:01:54.982  1230  1235 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_BIND
+Dec 10 22:02:14.670675 uno-q adbd[1230]: 12-10 22:02:14.670  1230  1235 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_UNBIND
+Dec 10 22:02:14.677881 uno-q kernel: dwc3 4e00000.usb: request 00000000defa9392 was not queued to ep0out
+Dec 10 22:02:15.745967 uno-q adbd[1230]: 12-10 22:02:15.745  1230  1293 W adbd    : usb.cpp:279 timed out while waiting for FUNCTIONFS_BIND, trying again
+Dec 10 22:02:16.701960 uno-q adbd[1230]: 12-10 22:02:16.701  1230  1294 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_BIND
+Dec 10 22:02:40.036493 uno-q systemd[1]: eel-trial-1794803252.service: Deactivated successfully.
+Dec 10 22:02:40.037447 uno-q systemd[1]: Stopped eel-trial-1794803252.service - [systemd-run] /usr/bin/sh /home/arduino/eel-trials/trial.sh deep 20 /home/arduino/eel-trials/2026-11-16T0427Z-deep-rtc20
+Dec 10 22:02:40.038400 uno-q systemd[1]: eel-trial-1794803252.service: Consumed 1.729s CPU time, 7.4M memory peak.
+Dec 10 22:02:40.142730 uno-q kernel: dwc3 4e00000.usb: request 000000006a7c8f20 was not queued to ep0out

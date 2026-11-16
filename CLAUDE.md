@@ -6,10 +6,14 @@ the Arduino UNO Q. `SPEC.md` states the requirements, `docs/IMPLEMENTATION_PLAN.
 orders the work, and `docs/VALIDATION.md` is the dated record of what was
 checked and what was not. Update all three in the change that affects them.
 
-**Nothing has been measured.** The first experiment is in `targets/uno-q/`,
-imported verbatim from the UNO Q Power Lab archive, revision 0.1 (issue #1,
-D25). The archive states that no physical test was performed in creating it.
-Never write a power, timing or wake figure into this repository without the
+**No power figure has been measured, and nothing has been measured with the
+fixture.** The first experiment is in `targets/uno-q/`, imported verbatim from
+the UNO Q Power Lab archive, revision 0.1 (issue #1, D25). The archive states
+that no physical test was performed in creating it. What has been measured
+is the Linux side of a bare, USB-powered UNO Q: s2idle resumes on an RTC
+alarm, deep cannot be entered on its image (#28), and the USB port is lost on
+every attempt (#27). The records are in `targets/uno-q/trials/` and the
+account in `docs/VALIDATION.md`. Never write a power, timing or wake figure into this repository without the
 trace that produced it, and label datasheet, upstream and default values as
 candidates.
 
@@ -43,8 +47,9 @@ python3 -m unittest discover -s targets/uno-q/tests   # ci job — every test_*.
 
 None of the three needs a board or pyserial. The third runs every
 `test_*.py` in that directory: the analyzer on synthetic records, the
-recorder's trace writing against a fake serial port, and `target/suspend.py`
-against a fake `/sys/power` and a fake clock. `host/capture.py` itself needs
+recorder's trace writing against a fake serial port, `target/suspend.py`
+against a fake `/sys/power` and a fake clock, and `target/trial.py` against a
+fake `/sys` and a stand-in for `suspend.py`. `host/capture.py` itself needs
 pyserial (`targets/uno-q/host/requirements.txt`) and a recorder; CI runs it
 only against stand-in `serial` modules: the one `test_capture_trace.py`
 installs, and `tests/fake_serial/`, which fails on request (issue #4).

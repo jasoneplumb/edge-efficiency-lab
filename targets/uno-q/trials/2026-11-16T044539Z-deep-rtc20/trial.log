@@ -1,0 +1,27 @@
+46.37 22:17:53 start mode=deep alarm=20 mem_sleep=s2idle [deep] state=configured speed=high-speed UDC=4e00000.usb
+46.42 22:17:53 alarm armed wakealarm=1317 rtc=1297
+50.99 22:17:57 suspend.py exit=1 rtc=1302 state=not attached speed=high-speed UDC=4e00000.usb
+56.14 22:18:02 observe 1 state=not attached speed=high-speed UDC=4e00000.usb
+61.18 22:18:08 observe 2 state=not attached speed=high-speed UDC=4e00000.usb
+66.21 22:18:13 observe 3 state=not attached speed=high-speed UDC=4e00000.usb
+71.25 22:18:18 observe 4 state=not attached speed=high-speed UDC=4e00000.usb
+76.29 22:18:23 observe 5 state=not attached speed=high-speed UDC=4e00000.usb
+81.32 22:18:28 observe 6 state=not attached speed=high-speed UDC=4e00000.usb
+81.34 22:18:28 fallback A: rebind gadget UDC
+88.39 22:18:35 after-rebind 1 state=not attached speed=high-speed UDC=4e00000.usb
+93.43 22:18:40 after-rebind 2 state=not attached speed=high-speed UDC=4e00000.usb
+98.46 22:18:45 after-rebind 3 state=not attached speed=high-speed UDC=4e00000.usb
+103.50 22:18:50 after-rebind 4 state=not attached speed=high-speed UDC=4e00000.usb
+103.52 22:18:50 fallback B: restart adbd
+108.59 22:18:55 after-adbd 1 state=not attached speed=high-speed UDC=4e00000.usb
+113.63 22:19:00 after-adbd 2 state=not attached speed=high-speed UDC=4e00000.usb
+118.67 22:19:05 after-adbd 3 state=not attached speed=high-speed UDC=4e00000.usb
+123.71 22:19:10 after-adbd 4 state=not attached speed=high-speed UDC=4e00000.usb
+123.73 22:19:10 fallback C: unbind and bind the dwc3 platform driver
+/home/arduino/eel-trials/trial.sh: 33: echo: echo: I/O error
+133.79 22:19:20 after-dwc3 1 state=not attached speed=UNKNOWN UDC=4e00000.usb
+138.83 22:19:25 after-dwc3 2 state=not attached speed=UNKNOWN UDC=4e00000.usb
+143.87 22:19:30 after-dwc3 3 state=not attached speed=UNKNOWN UDC=4e00000.usb
+148.90 22:19:35 after-dwc3 4 state=not attached speed=UNKNOWN UDC=4e00000.usb
+148.95 22:19:35 end mem_sleep=s2idle [deep] state=not attached speed=UNKNOWN UDC=4e00000.usb
+149.03 22:19:35 fallback D: reboot to recover the control path

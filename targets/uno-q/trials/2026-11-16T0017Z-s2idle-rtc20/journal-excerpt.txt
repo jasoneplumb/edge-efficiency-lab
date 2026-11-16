@@ -1,0 +1,10 @@
+Dec 10 17:54:26.392253 uno-q kernel: PM: suspend entry (s2idle)
+Dec 10 17:54:45.194505 uno-q kernel: Freezing user space processes
+Dec 10 17:54:45.197410 uno-q kernel: Freezing user space processes completed (elapsed 0.002 seconds)
+Dec 10 17:54:45.198868 uno-q kernel: Freezing remaining freezable tasks
+Dec 10 17:54:45.198968 uno-q kernel: Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+Dec 10 17:54:45.199043 uno-q kernel: printk: Suspending console(s) (use no_console_suspend to debug)
+Dec 10 17:54:45.199123 uno-q kernel: dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+Dec 10 17:54:45.208764 uno-q adbd[591]: 12-10 17:54:45.198   591   610 I adbd    : usb.cpp:300 USB event: FUNCTIONFS_DISABLE
+Dec 10 17:54:45.224428 uno-q kernel: PM: suspend exit
+Dec 10 18:02:49.842559 uno-q systemd-logind[443]: Power key pressed short.

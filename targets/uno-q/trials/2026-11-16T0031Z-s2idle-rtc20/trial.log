@@ -1,0 +1,15 @@
+226.97 18:07:00 start mode=s2idle alarm=20 mem_sleep=s2idle [deep] state=configured speed=high-speed UDC=4e00000.usb
+227.00 18:07:00 alarm armed wakealarm=254 rtc=234
+248.51 18:07:22 suspend.py exit=0 rtc=255 state=not attached speed=high-speed UDC=4e00000.usb
+253.67 18:07:27 observe 1 state=not attached speed=high-speed UDC=4e00000.usb
+258.71 18:07:32 observe 2 state=not attached speed=high-speed UDC=4e00000.usb
+263.75 18:07:37 observe 3 state=not attached speed=high-speed UDC=4e00000.usb
+268.78 18:07:42 observe 4 state=not attached speed=high-speed UDC=4e00000.usb
+273.82 18:07:47 observe 5 state=not attached speed=high-speed UDC=4e00000.usb
+278.85 18:07:52 observe 6 state=not attached speed=high-speed UDC=4e00000.usb
+278.87 18:07:52 fallback A: rebind gadget UDC
+285.93 18:07:59 after-rebind 1 state=not attached speed=high-speed UDC=4e00000.usb
+290.97 18:08:04 after-rebind 2 state=not attached speed=high-speed UDC=4e00000.usb
+296.00 18:08:09 after-rebind 3 state=not attached speed=high-speed UDC=4e00000.usb
+301.04 18:08:14 after-rebind 4 state=not attached speed=high-speed UDC=4e00000.usb
+301.06 18:08:14 fallback B: restart adbd

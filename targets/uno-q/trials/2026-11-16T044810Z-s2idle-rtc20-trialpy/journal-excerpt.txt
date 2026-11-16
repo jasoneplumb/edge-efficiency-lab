@@ -1,0 +1,12 @@
+Dec 10 22:20:10.391633 uno-q kernel: PM: suspend entry (s2idle)
+Dec 10 22:20:31.130814 uno-q kernel: Freezing user space processes
+Dec 10 22:20:31.131174 uno-q kernel: Freezing user space processes completed (elapsed 0.002 seconds)
+Dec 10 22:20:31.131967 uno-q kernel: Freezing remaining freezable tasks
+Dec 10 22:20:31.132038 uno-q kernel: Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+Dec 10 22:20:31.132098 uno-q kernel: printk: Suspending console(s) (use no_console_suspend to debug)
+Dec 10 22:20:31.132155 uno-q kernel: dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+Dec 10 22:20:31.167409 uno-q kernel: PM: suspend exit
+Dec 10 22:21:01.548318 uno-q systemd[1]: Stopping eel-trialpy-1794804490.service - [systemd-run] /usr/bin/python3 /home/arduino/eel-trials/repo/trial.py s2idle --out /home/arduino/eel-trials/2026-11-1
+Dec 10 22:21:01.603387 uno-q kernel: dwc3 4e00000.usb: request 0000000026dde04e was not queued to ep0out
+Dec 10 22:21:02.228062 uno-q systemd[1]: eel-trialpy-1794804490.service: Deactivated successfully.
+Dec 10 22:21:02.244693 uno-q systemd[1]: Stopped eel-trialpy-1794804490.service - [systemd-run] /usr/bin/python3 /home/arduino/eel-trials/repo/trial.py s2idle --out /home/arduino/eel-trials/2026-11-16

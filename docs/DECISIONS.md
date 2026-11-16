@@ -814,3 +814,66 @@ taken on the bench will show.
 
 **Evidence and its limit.** A fake `/sys` in CI (`docs/VALIDATION.md`). The
 script has not run on a board.
+
+## D31 — an operator's ending is drained, for at most a second; a lost recorder's is not (2026-11-16)
+
+Issue #23. The reader thread of `host/capture.py` stopped reading the moment
+the capture was told to end. A record the recorder had sent and the host had
+not yet read was not written, and neither were the bytes of a line whose
+newline had not arrived. D27 named this and left it.
+
+**Decided.** When the operator ends the capture (`quit`, a closed stdin or
+Ctrl-C), the reader goes on until one of two things happens: a read that
+began after the ending comes back empty, or `DRAIN_S`, one second, has
+passed. Then whatever follows the last newline is written as one
+`parse_error` record, and `capture_end` is written after it.
+
+**Why both rules.** A quiet port is the natural end, and costs one read
+timeout, 0.2 s. But the Pico 2 firmware is written to send a sample every
+10 ms, so in a real capture the port is never quiet, and the bound is what
+ends the drain. One rule alone is either slow where it need not be or never
+finishes.
+
+**Why one second.** The firmware polls its input on every pass of its loop
+and answers a command in the same pass, so its answer to a command sent just
+before the ending should arrive within a few sample periods. One second is
+far more than that and still short for an operator. It is a **candidate**:
+the firmware's latency has not been measured (#8). The join of the reader
+thread is the bound plus one second, so the two cannot drift apart.
+
+**Why a cut line is a `parse_error`, even when it parses.** With no newline
+the host cannot tell a whole record from the first part of a longer one, and
+`{"seq": 1` followed by a lost `2}` would parse as a different record. It
+carries no `t_us`, so the analyzer places it after the last timed record
+(REQ-008), ends included: it counts against a window that ends on or after
+the trace's last timed record, and against no other.
+
+**Why a lost recorder is not drained.** REQ-016 says it ends at once, and
+there is nothing to wait for from a port that has failed. When it is a
+command write that failed, the port may still be readable; the capture ends
+at once all the same, because the reason for the wait, an answer to the last
+command, is gone with the command.
+
+**Cost.** Ending a capture from a streaming recorder takes about a second
+longer than it did, and the trace gains about a second of samples after the
+operator's ending. Those samples are timed and follow the last mark, so a
+cut line after them costs no window that ends at a mark.
+
+**A cost that is not removed.** If nothing whole arrives after a window's end
+mark and part of a line does, the cut line is placed against that mark and
+the window is refused, though the operator ended the capture and REQ-018 says
+that costs nothing. That needs a recorder that is quiet after the mark, or an
+answer that arrives in the drain's last read. Before this change those bytes
+were dropped and the window passed. Found in review; the analyzer's rule is
+not changed here (#39).
+
+**Not decided here.** The bytes a lost recorder had sent since its last
+newline are still dropped (#36). Whether a cut line should cost a window
+that ends on the last timed record (#39).
+
+**Evidence and its limit.** Fakes in CI, and pyserial 3.5 on a
+pseudo-terminal by hand (`docs/VALIDATION.md`). On the pseudo-terminal the
+imported file did not lose the mark in six runs: a read that is under way
+when the ending comes returns what arrives during it. The loss was
+reproduced only with the fake serial module, whose idle read does not. No
+Pico has been attached.

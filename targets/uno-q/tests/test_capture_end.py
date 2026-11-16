@@ -225,5 +225,23 @@ class TheRecordCaptureWrites(unittest.TestCase):
         self.assertEqual((r['capture_end'], r['capture_lost_in_window'], r['valid_energy']), ('quit', False, True))
 
 
+class CutLastLine(unittest.TestCase):
+    """The parse_error host/capture.py writes for a line cut by the operator's ending (issue #23, REQ-020).
+
+    It has no t_us, so REQ-008 places it after the trace's last timed record, ends included.
+    """
+    CUT = dict(type='parse_error', raw='{"type": "sam', host_monotonic_ns=1)
+
+    def test_it_costs_nothing_to_a_window_that_ends_before_the_drained_samples(self):
+        # A streaming recorder: the drain wrote a second of samples after the window's end, then the cut line.
+        r = report(trace(3000000, self.CUT, capture_end('quit')), START, END, whole=True)
+        self.assertEqual((r['error_records'], r['capture_lost_in_window'], r['valid_energy']), (0, False, True))
+
+    def test_it_costs_a_window_that_ends_on_the_last_timed_record(self):
+        # Nothing whole arrived after the window's end, then part of a line. Whether this should cost is issue #39.
+        r = report(trace(END, self.CUT, capture_end('quit')), START, END, whole=True)
+        self.assertEqual((r['error_records'], r['capture_lost_in_window'], r['valid_energy']), (1, False, False))
+
+
 if __name__ == '__main__':
     unittest.main()

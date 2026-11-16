@@ -7,6 +7,11 @@ installed before capture.py is loaded. How a capture ends, and what the
 recorder does when the port fails, is test_capture.py's (issue #4): here every
 capture ends by the operator's stdin closing, and `run_capture` checks the
 `capture_end` record that says so and hands back the records before it.
+
+What is written once the capture has been told to end is here too (issue #23):
+an operator's ending is drained, for at most `DRAIN_S`, and a last line with no
+newline is a parse_error. The one capture here that does not end by a closed
+stdin is the lost recorder, which is not drained.
 """
 import contextlib
 import importlib.util
@@ -78,20 +83,53 @@ class FakePort:
         pass
 
 
+class StreamingPort(FakePort):
+    """A recorder that is never quiet, as the Pico 2 firmware's 100 Hz samples are meant not to be.
+
+    Every read ends part-way through a sample: read n hands over the rest of
+    sample n-1 and the first CUT bytes of sample n. The operator acts after
+    the third read. Writes fail if asked to.
+    """
+    CUT = 10
+
+    def __init__(self, write_fails=False):
+        super().__init__([])
+        self.reads = 0
+        self.write_fails = write_fails
+
+    @staticmethod
+    def sample(n):
+        return record(type='sample', t_us=n, seq=n)
+
+    def read(self, size):
+        self.reads += 1
+        if self.reads == 3:
+            self.drained.set()
+        time.sleep(.001)
+        rest = self.sample(self.reads - 1)[self.CUT:] if self.reads > 1 else b''
+        return rest + self.sample(self.reads)[:self.CUT]
+
+    def write(self, data):
+        if self.write_fails:
+            raise SerialException('fake: write failed')
+        return len(data)
+
+
 class Operator:
-    """Stands in for stdin: says nothing, and closes once the port's data has been handled.
+    """Stands in for stdin: once the port's data has been handled, says `say` if given, then closes.
 
     capture.py reads commands from `sys.stdin.buffer.raw`, so this is its own `buffer` and `raw`.
     """
 
-    def __init__(self, port):
+    def __init__(self, port, say=b''):
         self.port = port
+        self.lines = [say] if say else []
         self.buffer = self.raw = self
 
     def readline(self):
         if not self.port.drained.wait(10):
             raise AssertionError('the reader never drained the fake port')
-        return b''
+        return self.lines.pop(0) if self.lines else b''
 
 
 def record(**fields):
@@ -106,23 +144,24 @@ class CaptureCase(unittest.TestCase):
         # capture.main() installs its own SIGINT handler; give the test runner its own back.
         self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
 
-    def run_capture(self, chunks):
+    def run_capture(self, chunks, port=None, say=b'', reason='stdin_closed', status=0):
         """Run capture.main() over the chunks. Returns (trace records, records echoed to the operator).
 
         Both are returned without the final `capture_end` record, which is checked here.
         """
-        port = FakePort(chunks)
+        port = port or FakePort(chunks)
         echoed = io.StringIO()
         with mock.patch.object(fake_serial, 'Serial', port, create=True), \
                 mock.patch.object(sys, 'argv', ['capture.py', '--port', 'fake', '--out', str(self.out)]), \
-                mock.patch.object(sys, 'stdin', Operator(port)), \
+                mock.patch.object(sys, 'stdin', Operator(port, say)), \
                 contextlib.redirect_stdout(echoed), contextlib.redirect_stderr(io.StringIO()):
-            status = capture.main()
+            main_status = capture.main()
         self.assertEqual(port.chunks, [])
         trace = [json.loads(line) for line in self.out.read_text().splitlines()]
         echoed = [json.loads(line) for line in echoed.getvalue().splitlines()]
         end = trace.pop()
-        self.assertEqual((end['type'], end['reason'], end['detail'], status), ('capture_end', 'stdin_closed', None, 0))
+        self.assertEqual((end['type'], end['reason'], main_status), ('capture_end', reason, status))
+        self.assertEqual(end['detail'] is None, status == 0)
         self.assertEqual(echoed.pop(), end)
         return trace, echoed
 
@@ -193,6 +232,66 @@ class ParseErrors(CaptureCase):
         trace, _ = self.run_capture([record(type='sample', t_us=1, seq=0), b'garbage\n',
                                      record(type='sample', t_us=3, seq=2)])
         self.assertEqual([r['type'] for r in trace], ['sample', 'parse_error', 'sample'])
+
+    def test_a_last_line_with_no_newline_is_a_parse_error(self):
+        # Issue #23. It was dropped: the trace gave no sign that the recorder had been part-way through a record.
+        trace, echoed = self.run_capture([record(type='mark', name='a', t_us=5), b'{"type": "mark", "na'])
+        self.assertEqual([r['type'] for r in trace], ['mark', 'parse_error'])
+        self.assertEqual(trace[1]['raw'], '{"type": "mark", "na')
+        self.assertIsInstance(trace[1]['host_monotonic_ns'], int)
+        self.assertNotIn('t_us', trace[1])
+        self.assertEqual(echoed[-1], trace[1])
+
+    def test_a_last_line_that_is_complete_but_for_its_newline_is_still_a_parse_error(self):
+        # The host cannot tell a record that lacks only its newline from the first part of a longer one.
+        whole = record(type='mark', name='a', t_us=5).rstrip(b'\n')
+        trace, _ = self.run_capture([whole])
+        self.assertEqual([(r['type'], r.get('raw')) for r in trace], [('parse_error', whole.decode())])
+
+    def test_trailing_whitespace_with_no_newline_is_not_a_record(self):
+        trace, _ = self.run_capture([record(type='mark', name='a', t_us=5) + b' \r'])
+        self.assertEqual([r['type'] for r in trace], ['mark'])
+
+
+class Ending(CaptureCase):
+    """What is read once the capture has been told to end (issue #23)."""
+
+    def assert_whole_samples_then(self, trace, last):
+        """Samples 1, 2, 3... with none missing, then `last`: 'cut' for the sample the ending cut, or nothing."""
+        samples = trace[:-1] if last == 'cut' else trace
+        self.assertEqual([(r['type'], r.get('seq')) for r in samples],
+                         [('sample', n) for n in range(1, len(samples) + 1)])
+        if last == 'cut':
+            cut = StreamingPort.sample(len(samples) + 1)[:StreamingPort.CUT]
+            self.assertEqual((trace[-1]['type'], trace[-1].get('raw')), ('parse_error', cut.decode()))
+
+    def test_a_quiet_port_ends_the_drain_without_waiting_for_the_bound(self):
+        began = time.monotonic()
+        with mock.patch.object(capture, 'DRAIN_S', 5.0):
+            trace, _ = self.run_capture([record(type='mark', name='a', t_us=5)])
+        self.assertLess(time.monotonic() - began, 2.5)
+        self.assertEqual([r['type'] for r in trace], ['mark'])
+
+    def test_the_drain_of_a_port_that_is_never_quiet_is_bounded(self):
+        port = StreamingPort()
+        began = time.monotonic()
+        with mock.patch.object(capture, 'DRAIN_S', .05):
+            trace, _ = self.run_capture([], port=port)
+        took = time.monotonic() - began
+        # Unbounded, the reader would outlive main()'s join, a second longer than the bound, and write no cut line.
+        self.assertLess(took, 1.5)
+        self.assert_whole_samples_then(trace, 'cut')
+        # It read on after the operator closed stdin, which was during the third read.
+        self.assertGreater(len(trace), 3)
+
+    def test_a_lost_recorder_is_not_drained(self):
+        # REQ-016: it ends at once. With DRAIN_S this long, a drain would show as a second of samples and a cut line.
+        port = StreamingPort(write_fails=True)
+        began = time.monotonic()
+        with mock.patch.object(capture, 'DRAIN_S', 1.0):
+            trace, _ = self.run_capture([], port=port, say=b'MARK a\n', reason='recorder_lost', status=1)
+        self.assertLess(time.monotonic() - began, .9)
+        self.assert_whole_samples_then(trace, None)
 
 
 class ExistingTrace(CaptureCase):

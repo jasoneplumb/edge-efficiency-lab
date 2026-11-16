@@ -31,6 +31,9 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 - `targets/uno-q/tests/test_capture.py` runs in the `ci` job
 - The review prompt leaves the records under `targets/*/trials/` out of the diff it reads, as it does `*.ndjson` and `tools/testdata/`, and may still open one record to check a claim in `docs/VALIDATION.md` against it. A review of the change that added those records ended at its turn limit and posted nothing; that the records caused it is likely, not shown. The pathspec is `':!targets/*/trials/*'`: without the trailing `/*` it excludes nothing (#33)
 - `targets/uno-q/host/analyze.py`: the verdict states how the capture ended (`capture_end`: the recorder's reason, or null for a trace with no such record), and a window that reaches the last timed record of a capture that was lost or cut short is not valid (`capture_lost_in_window`). It used to report `valid_energy` for such a window without a word. A window that ends before the loss is still judged on its own records (SPEC REQ-018, D29). Synthetic records and the fake serial module only (#22)
+- `targets/uno-q/host/capture.py`: when the operator ends a capture, the port is read until it is quiet for one read, or for one second, before `capture_end` is written, and a last line with no newline is written as a `parse_error`. A `mark` sent just before `quit` used to be lost, and a cut last line was dropped without a trace (SPEC REQ-020, D31). Every operator ending of a capture from a streaming recorder now takes about a second longer. Tested against fakes and, by hand, pyserial 3.5 on a pseudo-terminal; not against a Pico (#23)
+- Issue #36, seen while fixing it: on a lost recorder the part of a line already received is still dropped
+- Issue #39, found in review of it: the cut line's `parse_error` costs a window that ends on the trace's last timed record
 
 ### Changed
 - README and CLAUDE.md describe this repository, not the template it came from

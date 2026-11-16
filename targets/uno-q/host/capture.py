@@ -5,9 +5,17 @@ The last record of a trace is the host's `capture_end`, whose `reason` is
 `quit`, `stdin_closed` or `interrupted` (exit 0), or `recorder_lost` or
 `internal_error` (exit 1, with the exception in `detail`). A trace that does
 not end with one was cut short.
+
+When the operator ends the capture, the port is read until a read that began
+after the ending comes back empty, or for DRAIN_S, whichever is first, so a
+record the recorder had already sent is kept. A last line with no newline is
+written as a `parse_error`. A lost recorder is not drained.
 """
 import argparse, json, signal, threading, sys, time
 import serial
+
+OPERATOR=('quit','stdin_closed','interrupted')
+DRAIN_S=1.0  # a recorder that streams samples is never quiet, so this is what ends the drain; a candidate, not measured
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--port',required=True); p.add_argument('--out',required=True); a=p.parse_args()
@@ -21,23 +29,31 @@ def main():
                 except serial.SerialException as e: end('recorder_lost',e)
                 except Exception as e: end('internal_error',e)
             return threading.Thread(target=run,daemon=True)
+        def put(line,whole=True):  # False once capture_end is written
+            try: r=json.loads(line); assert whole and isinstance(r,dict)
+            except (ValueError,AssertionError):
+                r={'type':'parse_error','raw':line.decode(errors='replace')}
+            r['host_monotonic_ns']=time.monotonic_ns()
+            with w:  # nothing is written after capture_end, even by a reader that outlived the join below
+                if closed: return False
+                f.write(json.dumps(r)+'\n')
+            if r.get('type')!='sample' and (r.get('name')!='heartbeat'):
+                print(json.dumps(r),flush=True)
+            return True
         def reader():
-            buf=b''
-            while not stop.is_set():
+            buf=b=b''; until=None  # until: set once the operator has ended the capture, and when its drain gives up
+            while True:
+                if until and (not b or time.monotonic()>=until): break
+                if stop.is_set():
+                    if why[0][0] not in OPERATOR: return
+                    until=until or time.monotonic()+DRAIN_S
                 b=s.read(4096)
                 buf+=b
                 while b'\n' in buf:
                     line,buf=buf.split(b'\n',1)
-                    if not line.strip(): continue
-                    try: r=json.loads(line); assert isinstance(r,dict)
-                    except (ValueError,AssertionError):
-                        r={'type':'parse_error','raw':line.decode(errors='replace')}
-                    r['host_monotonic_ns']=time.monotonic_ns()
-                    with w:  # nothing is written after capture_end, even by a reader that outlived the join below
-                        if closed: return
-                        f.write(json.dumps(r)+'\n')
-                    if r.get('type')!='sample' and (r.get('name')!='heartbeat'):
-                        print(json.dumps(r),flush=True)
+                    if line.strip() and not put(line): return
+            # No newline came: the host cannot tell a whole record from the first part of a longer one.
+            if buf.strip(): put(buf,whole=False)
         def commands():
             # Unbuffered: a daemon thread blocked in a buffered read holds a lock the interpreter needs at exit.
             for raw in iter(sys.stdin.buffer.raw.readline,b''):
@@ -54,10 +70,10 @@ def main():
         # The main thread waits on `stop`, not on stdin, so a lost recorder ends the capture without a keypress.
         guarded(commands).start()
         while not why: stop.wait(.2)
-        stop.set(); t.join(timeout=2)
+        stop.set(); t.join(timeout=DRAIN_S+1)  # the drain, and a read that began just before it gave up
         r={'type':'capture_end','reason':why[0][0],'detail':why[0][1],'host_monotonic_ns':time.monotonic_ns()}
         try:
             with w: closed.append(1); f.write(json.dumps(r)+'\n')
         finally: print(json.dumps(r),flush=True)
-    return 0 if r['reason'] in ('quit','stdin_closed','interrupted') else 1
+    return 0 if r['reason'] in OPERATOR else 1
 if __name__=='__main__': sys.exit(main())

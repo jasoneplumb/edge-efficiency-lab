@@ -108,14 +108,19 @@ class LostRecorder(unittest.TestCase):
 
 
 class OperatorEnds(unittest.TestCase):
-    def assert_clean(self, reason, text=None, interrupt=0, **how):
-        # The mark is awaited before the capture is ended: capture.py stops
-        # reading the port as soon as it is told to end, and does not drain it.
+    def assert_clean(self, reason, text='', interrupt=0, wait=True, **how):
+        # With `wait`, the mark is seen before the capture is ended, as an
+        # operator typing by hand sees it. A signal needs that: one that
+        # arrives before the command has been read leaves it unsent. Without
+        # `wait`, the command and the ending arrive together (issue #23).
         capture = Capture('ok')
-        capture.send('MARK a\n')
-        capture.shown('mark')
-        if text:
-            capture.send(text)
+        if wait:
+            capture.send('MARK a\n')
+            capture.shown('mark')
+            if text:
+                capture.send(text)
+        else:
+            capture.send('MARK a\n' + text)
         for _ in range(interrupt):
             capture.proc.send_signal(signal.SIGINT)
             time.sleep(.05)
@@ -136,6 +141,11 @@ class OperatorEnds(unittest.TestCase):
     def test_stdin_closed(self):
         self.assert_clean('stdin_closed', close_stdin=True)
 
+    def test_a_mark_sent_just_before_quit_is_recorded(self):
+        self.assert_clean('quit', text='quit\n', wait=False)
+
+    def test_a_mark_sent_just_before_stdin_closes_is_recorded(self):
+        self.assert_clean('stdin_closed', wait=False, close_stdin=True)
 
     @unittest.skipIf(os.name == 'nt', 'SIGINT cannot be sent to a child process this way on Windows')
     def test_interrupt(self):

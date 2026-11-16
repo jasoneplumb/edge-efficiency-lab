@@ -1,0 +1,329 @@
+"""The recorder's two modes, run under CPython against stand-ins (issue #31).
+
+`firmware/pico2/main.py` is MicroPython for a Pico 2. It imports `machine`
+and calls `time.ticks_us`, neither of which a host has. Here its source is
+executed by CPython with stand-ins for `machine`, `time`, `select` and
+`sys.stdin`: a fake clock that only moves when the script reads it or sleeps,
+fake pins a script of timed actions sets, and a fake I2C bus.
+
+**This is not the recorder running.** No MicroPython, no Pico 2, no INA228,
+no wiring. It shows which records the script's own logic emits for the levels
+and bytes it is handed, and that it stops when the fake bus does not answer.
+It shows nothing about timing on the board, what a real bus raises with no
+sensor on it, or USB. Every voltage and current below is arithmetic on
+made-up register values, not a measurement.
+
+The no-sensor mode is the committed file with its one `SENSOR = True` line
+changed to `SENSOR = False`, which is the edit an operator makes.
+"""
+import contextlib
+import io
+import json
+import pathlib
+import re
+import sys
+import types
+import unittest
+from unittest import mock
+
+HERE = pathlib.Path(__file__).resolve().parent
+MAIN = HERE.parent / 'firmware' / 'pico2' / 'main.py'
+sys.path.insert(0, str(HERE.parent / 'host'))
+from analyze import mark, report
+
+ON, OFF = '\nSENSOR = True ', '\nSENSOR = False '
+ARM, EXTERNAL, HEARTBEAT, WAKE, BOOT = 14, 15, 16, 17, 18
+# MicroPython's tick counter wraps. 2**30 is the period the fake uses: a candidate, not read from a Pico 2.
+# Every run starts half a second before the wrap, so any run longer than that crosses it.
+PERIOD = 1 << 30
+MS = 1000
+
+
+class Done(BaseException):
+    """The fake clock reached the end of the run. Not an Exception, so the script's own handlers let it through."""
+
+
+class Bench:
+    """What main.py imports, and a clock in microseconds that moves only when the script reads it or sleeps."""
+
+    def __init__(self, ina, stop_us, actions=(), levels=None, selector_a=True):
+        self.t = 0
+        self.stop_us = stop_us
+        self.actions = sorted(actions, key=lambda a: a[0])
+        self.levels = levels or {}
+        self.selector_a = selector_a  # position A: GP17 observes the node GP15 drives
+        self.pins = {}
+        self.buses = 0
+        self.bus_calls = []
+        self.typed = ''
+        self.ina = ina
+        self.config = 0
+        self.ready = False
+        bench = self
+
+        class Pin:
+            IN, OUT = 'in', 'out'
+
+            def __init__(self, n, mode=None, value=None):
+                self.n, self.mode, self.history = n, mode, []
+                self.level = bench.levels.get(n, 0) if value is None else value
+                bench.pins[n] = self
+
+            def value(self, v=None):
+                if v is None:
+                    return self.level
+                self.level = v
+                self.history.append((bench.t, v))
+                if self.n == EXTERNAL and bench.selector_a:
+                    bench.pins[WAKE].level = v
+
+        class I2C:
+            def __init__(self, *args, **kwargs):
+                bench.buses += 1
+
+            def readfrom_mem(self, addr, reg, n):
+                bench.bus_calls.append(('r', addr, reg))
+                return bench.read(reg).to_bytes(n, 'big')
+
+            def writeto_mem(self, addr, reg, data):
+                bench.bus_calls.append(('w', addr, reg))
+                bench.write(reg, int.from_bytes(data, 'big'))
+
+        class Poll:
+            def register(self, *args):
+                pass
+
+            def poll(self, timeout):
+                return [(0, 1)] if bench.typed else []
+
+        self.modules = dict(
+            machine=types.SimpleNamespace(Pin=Pin, I2C=I2C),
+            time=types.SimpleNamespace(ticks_us=self.ticks_us, sleep_us=self.advance,
+                                       sleep_ms=lambda ms: self.advance(ms * MS),
+                                       ticks_diff=lambda a, b: ((a - b + PERIOD // 2) % PERIOD) - PERIOD // 2),
+            select=types.SimpleNamespace(poll=Poll, POLLIN=1))
+        self.stdin = types.SimpleNamespace(read=self.read_char)
+
+    def advance(self, us):
+        self.t += us
+        while self.actions and self.actions[0][0] <= self.t:
+            self.actions.pop(0)[1](self)
+        if self.t >= self.stop_us:
+            raise Done
+
+    def ticks_us(self):
+        self.advance(7)  # reading the clock costs time, so a loop that never sleeps still ends
+        return (PERIOD - 500 * MS + self.t) % PERIOD
+
+    def read_char(self, n):
+        c, self.typed = self.typed[:n], self.typed[n:]
+        return c
+
+    # The fake INA228. 'present' answers as SLYS021A describes the registers main.py uses; 'other' answers
+    # every read with zero; 'absent' raises on every transfer, which is the fake's guess at a bus with no device.
+    RAW_SHUNT, RAW_BUS = 128000, 25600  # made up: 10 mV across the shunt and 5 V on the bus, by the datasheet's LSBs
+
+    def read(self, reg):
+        if self.ina == 'absent':
+            raise OSError(5)
+        if self.ina == 'other':
+            return 0
+        if reg == 0x0b:
+            ready, self.ready = self.ready, False
+            return 2 if ready else 0
+        return {0x3e: 0x5449, 0x3f: 0x2281, 0x00: self.config, 0x04: self.RAW_SHUNT << 4, 0x05: self.RAW_BUS << 4}[reg]
+
+    def write(self, reg, value):
+        if self.ina == 'absent':
+            raise OSError(5)
+        if reg == 0x00:
+            self.config = 0 if value & 0x8000 else value
+        elif reg == 0x01 and value >> 12:
+            self.ready = True
+
+
+def level(pin, v):
+    return lambda bench: setattr(bench.pins[pin], 'level', v)
+
+
+def typed(text):
+    def act(bench):
+        bench.typed += text
+    return act
+
+
+def run(sensor, ina, stop_ms, actions=(), **kwargs):
+    """Execute main.py's source until the fake clock reaches stop_ms. Returns (bench, records, what it raised or None)."""
+    source = MAIN.read_text(encoding='utf-8')
+    assert source.count(ON) == 1, 'main.py must select its mode on one line'
+    if not sensor:
+        source = source.replace(ON, OFF)
+    bench = Bench(ina, stop_ms * MS, [(t * MS, act) for t, act in actions], **kwargs)
+    out, raised = io.StringIO(), None
+    with mock.patch.dict(sys.modules, bench.modules), mock.patch.object(sys, 'stdin', bench.stdin), \
+            contextlib.redirect_stdout(out):
+        try:
+            exec(compile(source, str(MAIN), 'exec'), {'__name__': '__main__'})
+        except Done:
+            pass
+        except Exception as e:
+            raised = e
+    return bench, [json.loads(line) for line in out.getvalue().splitlines()], raised
+
+
+def of(records, kind, **match):
+    return [r for r in records if r['type'] == kind and all(r.get(k) == v for k, v in match.items())]
+
+
+class Committed(unittest.TestCase):
+    def test_the_file_as_committed_expects_its_sensor(self):
+        lines = MAIN.read_text(encoding='utf-8').splitlines()
+        # Nothing but one line assigns the mode: no path turns a failed probe into no-sensor mode.
+        assigned = [line for line in lines if re.search(r'\bSENSOR\s*=[^=]|global\s+SENSOR', line.split('#')[0])]
+        self.assertEqual(len(assigned), 1, assigned)
+        self.assertTrue(assigned[0].startswith('SENSOR = True '), assigned)
+
+
+class NoSensor(unittest.TestCase):
+    """SENSOR = False: records on the recorder's clock, and nothing of the sensor."""
+
+    def assert_near(self, got_us, want_ms, tol_us=2000):
+        self.assertLess(abs(got_us - want_ms * MS), tol_us, (got_us, want_ms))
+
+    def test_start_says_the_sensor_is_absent_and_carries_no_calibration(self):
+        for ina in ('absent', 'other', 'present'):  # what is on the bus makes no difference: the bus is not used
+            bench, records, raised = run(False, ina, 600, levels={HEARTBEAT: 1})
+            self.assertIsNone(raised)
+            self.assertEqual(records[0]['type'], 'start')
+            self.assertEqual({k: v for k, v in records[0].items() if k != 't_us'},
+                             dict(type='start', sensor=False, levels=dict(heartbeat=1, wake=0, boot=0)), ina)
+            self.assertEqual(len(of(records, 'start')), 1)
+
+    def test_no_sample_and_no_acquisition_error_is_emitted(self):
+        _, records, raised = run(False, 'absent', 1500)
+        self.assertIsNone(raised)
+        self.assertEqual({r['type'] for r in records}, {'start'})
+
+    def test_the_bus_is_not_opened_and_its_pins_are_not_claimed(self):
+        bench, _, _ = run(False, 'present', 600)
+        self.assertEqual((bench.buses, bench.bus_calls), (0, []))
+        self.assertEqual(sorted(bench.pins), [ARM, EXTERNAL, HEARTBEAT, WAKE, BOOT])
+
+    def test_edges_on_the_three_observed_pins_are_events_on_the_recorders_clock(self):
+        actions = [(100, level(BOOT, 1)), (250, level(HEARTBEAT, 1)), (500, level(HEARTBEAT, 0)),
+                   (600, level(WAKE, 1)), (800, level(WAKE, 0)), (1100, level(BOOT, 0))]
+        _, records, raised = run(False, 'absent', 1300, actions, selector_a=False)
+        self.assertIsNone(raised)
+        events = of(records, 'event')
+        self.assertEqual([(e['name'], e['level']) for e in events],
+                         [('boot', 1), ('heartbeat', 1), ('heartbeat', 0), ('wake', 1), ('wake', 0), ('boot', 0)])
+        for e, (want_ms, _) in zip(events, actions):
+            self.assert_near(e['t_us'], want_ms)
+
+    def test_the_clock_runs_on_through_a_wrap_of_the_tick_counter(self):
+        # The fake's counter wraps 500 ms into every run.
+        actions = [(t, level(HEARTBEAT, n % 2 == 0)) for n, t in enumerate(range(250, 1500, 250))]
+        _, records, _ = run(False, 'absent', 1600, actions)
+        times = [r['t_us'] for r in records]
+        self.assertEqual(times, sorted(times))
+        for e, (want_ms, _) in zip(of(records, 'event'), actions):
+            self.assert_near(e['t_us'], want_ms)
+        self.assertEqual(len(of(records, 'event')), 5)
+
+    def test_mark_is_recorded(self):
+        _, records, _ = run(False, 'absent', 900, [(300, typed('MARK request\n')), (600, typed('MARK end\r\n'))])
+        marks = of(records, 'mark')
+        self.assertEqual([m['name'] for m in marks], ['request', 'end'])
+        self.assert_near(marks[0]['t_us'], 300)
+        self.assert_near(marks[1]['t_us'], 600)
+
+    def test_arm_pico_drives_one_wake_pulse_and_it_is_observed(self):
+        bench, records, raised = run(False, 'absent', 2000, [(300, typed('ARM_PICO 1000\n'))])
+        self.assertIsNone(raised)
+        self.assertEqual([(m['name'], m['delay_ms']) for m in of(records, 'mark')], [('ARM_PICO', 1000)])
+        (up, one), (down, zero) = bench.pins[EXTERNAL].history
+        self.assertEqual((one, zero), (1, 0))
+        self.assert_near(up, 1300)
+        self.assert_near(down - up, 200)
+        self.assertEqual([e['level'] for e in of(records, 'event', name='external_assert')], [1, 0])
+        # Selector A in the fake: GP17 sees what GP15 drives.
+        wake = of(records, 'event', name='wake')
+        self.assertEqual([e['level'] for e in wake], [1, 0])
+        self.assert_near(wake[0]['t_us'], 1300)
+        self.assertEqual(bench.pins[ARM].history, [])
+
+    def test_arm_mcu_pulses_the_arm_line_and_does_not_drive_the_wake_line(self):
+        bench, records, _ = run(False, 'absent', 900, [(300, typed('ARM_MCU\n'))])
+        self.assertEqual([m['name'] for m in of(records, 'mark')], ['ARM_MCU'])
+        (up, one), (down, zero) = bench.pins[ARM].history
+        self.assertEqual((one, zero), (1, 0))
+        self.assert_near(up, 300)
+        self.assert_near(down - up, 200)
+        self.assertEqual(bench.pins[EXTERNAL].history, [])
+
+    def test_a_command_it_will_not_take_is_a_command_error(self):
+        _, records, _ = run(False, 'absent', 900, [(200, typed('ARM_PICO 1000\n')), (300, typed('ARM_MCU\n')),
+                                                  (400, typed('ARM_PICO 5\n')), (500, typed('SAMPLE\n'))])
+        self.assertEqual([m['name'] for m in of(records, 'mark')], ['ARM_PICO'])
+        errors = of(records, 'command_error')
+        self.assertEqual([e.get('command', e.get('error')) for e in errors], ['ARM_MCU', 'ARM_PICO 5', 'SAMPLE'])
+
+    def test_its_trace_gets_a_continuity_verdict_and_no_energy(self):
+        """The records the script emits under the stand-ins, through the analyzer. Heartbeat every 250 ms, as the sketch's HEART_MS."""
+        actions = [(t, level(HEARTBEAT, n % 2 == 0)) for n, t in enumerate(range(250, 3000, 250))]
+        actions += [(300, typed('MARK request\n')), (400, typed('ARM_PICO 1000\n')), (2600, typed('MARK end\n'))]
+        _, records, raised = run(False, 'absent', 2900, actions)
+        self.assertIsNone(raised)
+        r = report(records, mark(records, 'request'), mark(records, 'end'))
+        self.assertEqual((r['energy_measured'], r['valid_energy'], r['samples']), (False, False, 0))
+        self.assertIsNone(r['energy_j_covered_only'])
+        self.assertIsNone(r['mean_w_covered'])
+        self.assertTrue(r['valid_continuity'])
+        self.assertEqual((r['heartbeat_edges'], r['boot_rising_edges'], r['wake_rising_edges']), (9, 0, 1))
+        self.assertAlmostEqual(r['max_heartbeat_gap_s'], .25, places=2)
+        self.assertAlmostEqual(r['wake_to_end_s'], 1.2, places=2)
+
+
+class SensorExpected(unittest.TestCase):
+    """SENSOR = True, the file as committed: a sensor that does not answer is an error, and no record is emitted."""
+
+    def assert_refused_to_start(self, ina, error, text):
+        bench, records, raised = run(True, ina, 1500, [(300, typed('MARK a\n')), (400, level(HEARTBEAT, 1))])
+        self.assertIsInstance(raised, error)
+        self.assertIn(text, str(raised))
+        self.assertEqual(records, [])  # no start, so nothing claims a mode; and no event or mark from a fallback
+        self.assertEqual(bench.buses, 1)
+        self.assertLess(bench.t, 100 * MS)  # it stopped; it did not run on
+        self.assertEqual((bench.pins[ARM].history, bench.pins[EXTERNAL].history), ([], []))
+
+    def test_a_bus_nothing_answers_on_stops_the_recorder(self):
+        self.assert_refused_to_start('absent', OSError, '5')
+
+    def test_a_device_that_is_not_an_ina228_stops_the_recorder(self):
+        self.assert_refused_to_start('other', RuntimeError, 'INA228 identity mismatch')
+
+    def test_with_the_fake_sensor_it_samples_and_says_the_sensor_is_present(self):
+        actions = [(250, level(HEARTBEAT, 1)), (300, typed('MARK a\n'))]
+        bench, records, raised = run(True, 'present', 1000, actions)
+        self.assertIsNone(raised)
+        start = records[0]
+        self.assertEqual({k: v for k, v in start.items() if k != 't_us'},
+                         dict(type='start', sensor=True, shunt_ohm=.010, period_us=10000, offset_v=0.0, gain=1.0,
+                              levels=dict(heartbeat=0, wake=0, boot=0)))
+        samples = of(records, 'sample')
+        self.assertTrue(95 <= len(samples) <= 101, len(samples))
+        self.assertEqual([s['seq'] for s in samples], list(range(len(samples))))
+        self.assertEqual({(s['missed'], s['errors'], s['saturated'], s['raw_s'], s['raw_b']) for s in samples},
+                         {(0, 0, False, Bench.RAW_SHUNT, Bench.RAW_BUS)})
+        # Arithmetic on the made-up codes, by the script's constants. Not a measurement.
+        self.assertAlmostEqual(samples[0]['v'], 5.0)
+        self.assertAlmostEqual(samples[0]['i'], 1.0)
+        self.assertAlmostEqual(samples[0]['p'], 5.0)
+        self.assertEqual(of(records, 'acq_error'), [])
+        self.assertEqual([(e['name'], e['level']) for e in of(records, 'event')], [('heartbeat', 1)])
+        self.assertEqual([m['name'] for m in of(records, 'mark')], ['a'])
+        self.assertEqual(sorted(bench.pins), [4, 5, ARM, EXTERNAL, HEARTBEAT, WAKE, BOOT])
+
+
+if __name__ == '__main__':
+    unittest.main()

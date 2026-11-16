@@ -1,14 +1,16 @@
 # MicroPython for Raspberry Pi Pico 2 (RP2350). USB CDC, NDJSON.
 # 100 Hz triggered INA228 acquisitions; all timestamps on Pico clock.
+# SENSOR = False is the no-sensor mode: no I2C, no sample records; pins, marks and commands as usual (issue #31).
 from machine import Pin, I2C
 import time, sys, select, json
 
+SENSOR = True  # False only by this edit, for a fixture with no INA228. A sensor that does not answer stays an error.
 ADDR = 0x40
 PERIOD_US = 10000
 SHUNT_OHM = 0.010
 OFFSET_V = 0.0  # replace after zero-current calibration
 GAIN = 1.0
-I2C_BUS = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)
+I2C_BUS = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000) if SENSOR else None
 arm = Pin(14, Pin.OUT, value=0)  # Q2 gate, sinks UNO D4
 external = Pin(15, Pin.OUT, value=0)  # Q1 gate, external mode only
 inputs = {'heartbeat': Pin(16, Pin.IN), 'wake': Pin(17, Pin.IN), 'boot': Pin(18, Pin.IN)}
@@ -41,15 +43,16 @@ def emit(kind, **kwargs):
     kwargs['t_us'] = now()
     print(json.dumps(kwargs))
 
-if rd(0x3e, 2) != 0x5449 or (rd(0x3f, 2) >> 4) != 0x228:
-    raise RuntimeError('INA228 identity mismatch; inspect address and breakout')
-wr(0x00, 0x8000)
-time.sleep_ms(5)
-wr(0x00, 0x0010)  # narrow shunt range
-# Single-shot bus+shunt, 1052 us each, 1x average. TI table 7-6.
-ADC = (3 << 12) | (5 << 9) | (5 << 6)
-wr(0x01, 0x0000)
-if rd(0x00, 2) != 0x0010: raise RuntimeError('CONFIG readback failed')
+if SENSOR:
+    if rd(0x3e, 2) != 0x5449 or (rd(0x3f, 2) >> 4) != 0x228:
+        raise RuntimeError('INA228 identity mismatch; inspect address and breakout')
+    wr(0x00, 0x8000)
+    time.sleep_ms(5)
+    wr(0x00, 0x0010)  # narrow shunt range
+    # Single-shot bus+shunt, 1052 us each, 1x average. TI table 7-6.
+    ADC = (3 << 12) | (5 << 9) | (5 << 6)
+    wr(0x01, 0x0000)
+    if rd(0x00, 2) != 0x0010: raise RuntimeError('CONFIG readback failed')
 # External 100k pulldowns on observation pins, so disconnected inputs are low.
 prev = {k:p.value() for k,p in inputs.items()}
 seq = 0
@@ -60,7 +63,8 @@ line = ''
 arm_off = None
 wake_at = None
 wake_off = None
-emit('start', shunt_ohm=SHUNT_OHM, period_us=PERIOD_US, offset_v=OFFSET_V, gain=GAIN, levels=prev)
+if SENSOR: emit('start', sensor=True, shunt_ohm=SHUNT_OHM, period_us=PERIOD_US, offset_v=OFFSET_V, gain=GAIN, levels=prev)
+else: emit('start', sensor=False, levels=prev)  # no calibration constant: nothing they describe is fitted
 next_sample = now()
 while True:
     t = now()
@@ -100,6 +104,8 @@ while True:
             except Exception as e: emit('command_error', error=str(e))
         elif c != '\r':
             line = (line+c) if len(line)<128 else ''
+    if not SENSOR:
+        time.sleep_us(250); continue  # nothing to acquire: the pins and the input are polled again
     t = now()
     if t < next_sample:
         time.sleep_us(min(250, next_sample-t)); continue

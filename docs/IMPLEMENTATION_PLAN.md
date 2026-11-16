@@ -20,6 +20,7 @@ State as of 2026-11-15 (archive imported, no release). The work is ordered so th
 - **Lost recorder's cut line (#36).** When the port or the host recorder fails, the bytes received after the last newline are written as a `parse_error` before `capture_end`, as an operator's ending already wrote them, and nothing more is read to get them (REQ-021, D33). Tested against fakes in CI and pyserial on a pseudo-terminal by hand; no Pico has been unplugged (`docs/VALIDATION.md`).
 - **Structured refusals (#24).** The analyzer, the host recorder and the target script refuse with one JSON object naming the rule, on stdout, with exit status 2, and none of the refusals is a traceback (REQ-022, D34). The analyzer also refuses a trace it cannot read and a line that is not a JSON object, a cut last line included. A suspend the kernel refuses is reported in the same form. Fakes and synthetic records in CI, and pyserial on a pseudo-terminal by hand; `suspend.py` as changed has not run on the board (`docs/VALIDATION.md`).
 - **Deeply nested line (#42).** On Python 3.9 and 3.11 a line nested too deeply for `json.loads` raised `RecursionError` and ended the capture `internal_error`; it is now a `parse_error` on every version (REQ-005, D35, `docs/VALIDATION.md`).
+- **Trials with no power sensor, the code half (#31).** The recorder has a no-sensor mode chosen by a constant, in which it emits no `sample` and says so in `start`; a sensor that does not answer in the normal mode is still an error. The analyzer reports a window with no samples for continuity and wake alone, with no energy figure, and every verdict says whether its record of edges is whole (REQ-023, REQ-024, AC-006, D36). The recorder's source is tested under CPython against stand-ins, not under MicroPython and not on a Pico 2; the analyzer on synthetic records (`docs/VALIDATION.md`). The bench half of #31 is open: no Pico 2 or parts are on the bench.
 
 ## Next
 
@@ -36,7 +37,7 @@ In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
    - Bring up the STM32 wake sketch (#9).
    - Survey the Linux image: sleep states and the wake key (#10).
      Measured 2026-11-16 without the fixture: s2idle resumes on an RTC alarm, deep cannot be entered on this image (#28), and the USB port is lost on every attempt (#27). Trials run through `target/trial.py` (#29). The `evtest` pulse check is still open.
-   - No INA228 is on the bench: the sensor-dependent work is collected in #30, and wake and continuity trials without it are #31.
+   - No INA228 is on the bench: the sensor-dependent work is collected in #30, and wake and continuity trials without it are #31. The recorder's no-sensor mode and the analyzer's continuity verdict are written (above). Still open in #31, and waiting on a Pico 2, two NMOS, the selector and resistors: the low-current half of the wiring, the VOL_DOWN checks before Q1 touches JCTL (#18, #7), the sketch bring-up (#9), the `evtest` key check (#10), and Phase 1 and Phase 2 judged on their non-energy conditions (AC-006). The recorder's first run on a Pico 2 is part of that, in either mode.
 3. **Phase 3: measurement.**
    - Idle baseline and external wake (#11).
    - Microcontroller wake and STM32 continuity (#12).

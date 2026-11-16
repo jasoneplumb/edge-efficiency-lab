@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Integrate user-selected, explicitly marked windows. Never bridge lost samples.
+A window with no sample in it is reported for continuity alone: no energy, never zero joules (issue #31).
 
 One JSON object on stdout: the verdict, exit status 0 whether or not `valid_energy`,
 or a refusal, which has an `error` field and no verdict's field, exit status 2 (issue #24).
@@ -12,12 +13,12 @@ class Refusal(Exception):
     """An analysis that is not made. `why` is what main() prints: `error` names the rule, the rest is what broke it."""
     def __init__(self,error,**why): super().__init__(error); self.why={'error':error,**why}
 
-def errors(records,start,end):
+def errors(records,start,end,kinds=('acq_error','parse_error','start')):
     """Count error records in the window. One without t_us (the host's parse_error) lies between its timed neighbours in file order."""
     def hit(lo,hi): return (lo<=end and start<=hi) if lo<=hi else (lo<=end or start<=hi)  # lo>hi: the recorder's clock restarted
     bad=held=0; lo=-math.inf
     for r in records:
-        err=r.get('type') in ('acq_error','parse_error','start')
+        err=r.get('type') in kinds
         if 't_us' in r:
             bad+=held*hit(lo,r['t_us'])+(err and start<=r['t_us']<=end); held=0; lo=r['t_us']
         elif err: held+=1
@@ -41,7 +42,8 @@ def report(records,start,end,whole=False):
     """whole: the records are a whole trace file, so its last record says how the capture ended."""
     if end<=start: raise Refusal('window-not-positive',start_us=start,end_us=end)
     samples=[r for r in records if r.get('type')=='sample' and start<=r['t_us']<=end]
-    if len(samples)<2: raise Refusal('too-few-samples',samples=len(samples))
+    if len(samples)==1: raise Refusal('too-few-samples',samples=1)
+    measured=bool(samples)  # none: the recorder ran without its sensor, or took no sample here. Continuity only, and no energy field has a number.
     energy=covered=0.; gaps=0
     for a,b in zip(samples,samples[1:]):
         dt=(b['t_us']-a['t_us'])/1e6
@@ -55,13 +57,16 @@ def report(records,start,end,whole=False):
     duration=(end-start)/1e6
     why,lost=ending(records,end) if whole else (None,False)
     cut=cut_line(records) if whole else None
-    bad=errors(records if cut is None else records[:cut]+records[cut+1:],start,end)
-    valid=covered/duration>=.98 and gaps==0 and bad==0 and not lost and not any(r.get('saturated') for r in samples)
+    kept=records if cut is None else records[:cut]+records[cut+1:]
+    bad=errors(kept,start,end)
+    unseen=errors(kept,start,end,('parse_error','start'))  # a lost line may have been an edge, and a restarted recorder was not watching
+    valid=measured and covered/duration>=.98 and gaps==0 and bad==0 and not lost and not any(r.get('saturated') for r in samples)
     r={'duration_s':duration,'covered_s':covered,'coverage_fraction':covered/duration,
             'samples':len(samples),'gap_intervals':gaps,'error_records':bad,'valid_energy':valid,
-            'energy_j_covered_only':energy,'mean_w_covered':energy/covered if covered else None,
-            'median_w':statistics.median(r['p'] for r in samples),
-            'min_v':min(r['v'] for r in samples),'max_i':max(r['i'] for r in samples),
+            'energy_measured':measured,'valid_continuity':unseen==0 and not lost,
+            'energy_j_covered_only':energy if measured else None,'mean_w_covered':energy/covered if covered else None,
+            'median_w':statistics.median(r['p'] for r in samples) if measured else None,
+            'min_v':min((r['v'] for r in samples),default=None),'max_i':max((r['i'] for r in samples),default=None),
             'heartbeat_edges':len(hb),'max_heartbeat_gap_s':max((b-a for a,b in zip([start]+hb,hb+[end])),default=0)/1e6,
             'boot_rising_edges':len(boots),'wake_rising_edges':len(wake),
             'wake_to_end_s':(end-wake[0])/1e6 if len(wake)==1 else None}

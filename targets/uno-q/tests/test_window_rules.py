@@ -111,12 +111,11 @@ class SampleRules(unittest.TestCase):
             self.assertFalse(r['valid_energy'], dt_us)
             self.assertGreaterEqual(r['gap_intervals'], 1, dt_us)
 
-    def test_window_must_be_positive_and_hold_two_samples(self):
+    def test_window_must_be_positive_and_not_hold_one_sample_alone(self):  # none at all is a verdict: test_continuity_only.py
         d = samples(101)
         for start, end, why in (
                 (500000, 500000, dict(error='window-not-positive', start_us=500000, end_us=500000)),
                 (500000, 400000, dict(error='window-not-positive', start_us=500000, end_us=400000)),
-                (500001, 509999, dict(error='too-few-samples', samples=0)),
                 (500000, 509999, dict(error='too-few-samples', samples=1))):
             with self.assertRaises(Refusal) as raised:
                 report(d, start, end)

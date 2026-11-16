@@ -50,7 +50,7 @@ None of the three needs a board or pyserial. The third runs every
 recorder's trace writing against a fake serial port, `target/suspend.py`
 against a fake `/sys/power` and a fake clock, `target/trial.py` against a
 fake `/sys` and a stand-in for `suspend.py`, and `target/snapshot.py` against
-a fake `/sys`, `/proc` and `/etc` (on the board it has run once; its refusals have not). `host/capture.py` itself needs
+a fake `/sys`, `/proc` and `/etc` (on the board it has run once; its refusals have not), and the source of `firmware/pico2/main.py` in both its modes under CPython, against stand-ins for `machine`, MicroPython's tick clock, `select` and stdin (`test_recorder_modes.py`, issue #31). `host/capture.py` itself needs
 pyserial (`targets/uno-q/host/requirements.txt`) and a recorder; CI runs it
 only against stand-in `serial` modules: the one `test_capture_trace.py`
 installs, and `tests/fake_serial/`, which fails on request (issue #4).
@@ -59,9 +59,12 @@ installs, and `tests/fake_serial/`, which fails on request (issue #4).
 markdown is clean, the harness's host tests pass and the UNO Q scripts pass
 their tests against synthetic records and fakes — nothing more. A fake serial
 port and a fake `/sys/power` show what the scripts do with what they are
-given, not what a Pico 2 or the UNO Q's kernel gives them. The UNO Q sketch and the Pico 2 recorder under
-`targets/uno-q/firmware/` are not compiled or run by anything here
-(docs/VALIDATION.md).
+given, not what a Pico 2 or the UNO Q's kernel gives them. The UNO Q sketch
+under `targets/uno-q/firmware/` is not compiled or run by anything here. The
+Pico 2 recorder has never run under MicroPython or on a Pico 2: CI executes
+its source under CPython against stand-ins, which shows which records its
+logic emits and nothing about the board, its timing or a real I2C bus. Never
+describe that as the recorder having run (docs/VALIDATION.md).
 
 ## `tools/` is bench practice
 

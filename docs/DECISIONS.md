@@ -1103,3 +1103,89 @@ is known.
 
 **Evidence and its limit.** The new test, mutation-checked on 3.11, and the
 suite on 3.11 and 3.12 (`docs/VALIDATION.md`). 3.9 was not run here.
+
+## D36 — a trial with no power sensor: a mode the operator sets, and a verdict with no energy in it (2026-11-16)
+
+Issue #31, the code half. The lab's first question, whether the STM32 keeps
+running through a suspend and can wake Linux, needs the recorder watching
+three pins and driving two. It does not need a power figure. No INA228 is on
+the bench (#30). `firmware/pico2/main.py` raised at start when the sensor did
+not answer, and `host/analyze.py` refused a window with fewer than two
+samples, so neither half could be used without one.
+
+**Decided, the recorder.** `main.py` has a constant, `SENSOR`, true as
+committed. Set to false it is the no-sensor mode: the I2C bus is not opened
+and GP4 and GP5 are not claimed, the `start` record says `"sensor": false`
+and carries the input levels and no shunt, period, offset or gain, and the
+loop polls the pins and the input and emits `event`, `mark` and command
+records and no `sample` or `acq_error` (REQ-023). With the sensor, `start`
+now says `"sensor": true`.
+
+**Why a constant and not a command.** The sensor is identified before the
+loop that reads commands, and a `start` record that could change its meaning
+after it was written would be worse than none. A constant is also how this
+file already takes its address, shunt value and calibration: the operator
+edits it for the fixture on the bench, and the trace says which was run.
+
+**Why never a fallback.** REQ-012 has the target script refuse a suspend
+state the image does not offer and never substitute another. The same rule
+here: a recorder that expects its sensor and does not find it stops before
+any record, as the import did. Nothing in the file assigns `SENSOR` but its
+one line, and a test holds that. A recorder that quietly went on without its
+sensor would produce a trace that looks like a deliberate continuity trial
+from a fixture whose wiring is in fact broken.
+
+**Decided, the analyzer.** A window with no sample in it gets a verdict: the
+heartbeat, boot-marker and wake fields, `energy_measured` false,
+`valid_energy` false, and null for the energy, mean and median power,
+minimum voltage and maximum current (REQ-024). `covered_s` and
+`coverage_fraction` are 0, which is true of samples and is not an energy
+figure. Every verdict carries `energy_measured`.
+
+**Why null and not zero.** Zero joules is a result, and a board that draws
+nothing is exactly what an unmeasured one must not be mistaken for (the
+invariant that no measurement is fabricated). `valid_energy` is false and
+not absent, so a caller that reads that one field is never told yes.
+
+**Why the window decides, and not the `start` record.** The analyzer judges
+what lies in the window. A trace from a recorder with its sensor, in a
+window where it took no sample, has no energy either, and gets the same
+verdict; the `start` record is the operator's evidence of which mode ran,
+and AC-006 asks for it. The analyzer does not read it.
+
+**One sample alone is still refused**, as `too-few-samples`. It comes from a
+recorder that was sampling, in a window too short to integrate, and the
+refusal the import made for it stands. The issue asks about a window with
+none.
+
+**`valid_continuity`, on every verdict.** A continuity trial needs something
+to stand on as `valid_energy` does for energy. It is true when no
+`parse_error` and no `start` record lies in the window and the capture's
+ending does not cost it: a line the host could not parse may have been an
+edge, a recorder that restarted was not watching, and a capture that was
+lost in the window recorded nothing after it. The placement and the cut-line
+exception are the ones D29 and D32 already made. An `acq_error` does not
+count: it is a sample that failed, and the pins were still polled. So a
+window can fail for energy and stand for continuity, which is the partition
+a trial with the sensor wants too.
+
+**What `valid_continuity` does not say.** That the device passed: a stopped
+heartbeat in a whole record is a whole record of a failure, and the counts
+are beside it in the verdict. Nor that every edge was seen: the recorder
+polls its pins, an event is stamped when a poll sees the level changed, and
+a pulse that begins and ends between two polls leaves no record. The
+sketch's shortest feature is its 200 ms wake pulse and the heartbeat's
+250 ms half-period; the recorder's poll interval on a Pico 2, in either
+mode, is not measured (#8). In the no-sensor mode there are no samples whose
+sequence numbers would show a stalled loop, so nothing in such a trace
+bounds the interval.
+
+**The loop's 250 µs sleep in no-sensor mode is a candidate.** It is the
+sleep the sampling loop already takes between acquisitions.
+
+**Evidence and its limit.** `main.py`'s source executed by CPython against
+stand-ins for `machine`, the tick clock, `select` and stdin, in both modes,
+and the analyzer on synthetic records (`docs/VALIDATION.md`). **The recorder
+has not run under MicroPython or on a Pico 2, in either mode.** What a
+Pico 2's I2C bus raises with nothing on it is the stand-in's guess. The
+bench half of #31 is open.

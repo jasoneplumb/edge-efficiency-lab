@@ -370,6 +370,17 @@ Checked 2026-11-15 with git 2.50.1, against the change that added the records (`
 
 **Not in a snapshot, and not put back by a restore**: the STM32's flash and startup mode, the eMMC image, user data, the `arduino` account's password (changed on 2026-11-15, with the command to undo it in #15), and anything that needs a reboot or a reflash to change. The gate in #15 (no upload, no `/sys` write and no trial on a unit with no snapshot on file) is a rule for the operator: nothing in `trial.py` or `suspend.py` checks for a snapshot.
 
+## The snapshot and restore script, run on the board (issue #15)
+
+2026-11-16 06:06 UTC, unit `2707241677`, same image as the trials above, over adb as root. The script is the merged `targets/uno-q/target/snapshot.py`, unmodified. The snapshot file and the three reports are on the bench host under `~/edge-efficiency-lab-backup/2707241677/`, not in the repository: the snapshot is 110 KB and names the unit.
+
+- `snapshot`: **PASS**. `ok` true, `missing` empty, exit 0. The file's SHA-256 as the script reported it is `6c5a8fa8957b0caea6a7f7d00e0fe644dd602ea5f03f50042e662e28d4c28e89`.
+- `restore --dry-run` with nothing changed: **PASS**, `ok` true, exit 0.
+- Two settings then changed by hand: `mem_sleep` to `s2idle`, and `/sys/devices/platform/gpio-keys/power/wakeup` to `disabled`. `restore --dry-run`: `ok` false, exit 1. **The comparison can fail.**
+- `restore`: **PASS**, exit 0. It wrote `deep` and `enabled`, and read back `s2idle [deep]` and `enabled`; `cat` of both files agreed. A further dry-run: exit 0.
+- **Shown by this**: the script reads this image's `/sys` completely, and puts back the two runtime settings the experiment changes, on one unit, once.
+- **Not shown**: a refusal on the board (wrong unit, wrong image; those have run against the fake only); a restore after a reboot, where both settings return to their defaults by themselves; and everything the script's docstring lists as outside a snapshot. Writing the STM32 flash image back and reflashing the Linux image are still **NOT PERFORMED** (issue #15).
+
 ## The recorder's undrained port (issue #23)
 
 2026-11-16 UTC. `targets/uno-q/host/capture.py` changed. Python 3.15.2 on macOS. **No Pico 2 and no UNO Q was attached at any point**: everything below is against fakes, or against a pseudo-terminal where it says so.

@@ -25,6 +25,8 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 - Issues #27 to #31: the lost USB port, deep suspend refused, the trial wrapper, the work that waits on the INA228, and wake trials without it
 - `targets/uno-q/target/snapshot.py`: the UNO Q's Linux-side configuration written as one JSON file, and a restore of the `mem_sleep` selection and the `power/wakeup` attributes from it, refused on another unit or another boot image (`SPEC.md` REQ-019, `docs/DECISIONS.md` D30). 33 tests against a fake `/sys`. It has not run on a board; the bench steps of #15 are open
 
+- `docs/VALIDATION.md`: `target/snapshot.py` run on the board: a snapshot with nothing missing, a dry-run that fails when two settings are changed, and a restore that puts them back (#15)
+
 ### Fixed
 - `targets/uno-q/host/analyze.py`: a `parse_error` record is placed between the timed records written before and after it and counted only in windows that span overlaps. One corrupt line anywhere in a trace used to make `valid_energy` false for every window (#3)
 - `targets/uno-q/host/capture.py`: a lost recorder ends the capture at once with exit status 1, where it used to stop recording and wait for the operator's next line. Every capture now ends with a `capture_end` record naming the reason, so a trace without one is known to be truncated (SPEC REQ-016, D27). The first change to an imported file. Tested against a fake serial module and, by hand, pyserial 3.5 on a pseudo-terminal; not against a Pico (#4)

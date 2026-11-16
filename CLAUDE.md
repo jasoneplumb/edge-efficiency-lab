@@ -50,7 +50,7 @@ None of the three needs a board or pyserial. The third runs every
 recorder's trace writing against a fake serial port, `target/suspend.py`
 against a fake `/sys/power` and a fake clock, `target/trial.py` against a
 fake `/sys` and a stand-in for `suspend.py`, and `target/snapshot.py` against
-a fake `/sys`, `/proc` and `/etc` (on the board it has run once; its refusals have not), and the source of `firmware/pico2/main.py` in both its modes under CPython, against stand-ins for `machine`, MicroPython's tick clock, `select` and stdin (`test_recorder_modes.py`, issue #31). `host/capture.py` itself needs
+a fake `/sys`, `/proc` and `/etc` (on the board it has run once; its refusals have not), `host/cycle.py` against a fake command runner and a fake clock (`test_cycle.py`, issue #14; it has never run against a board or a real adb, and no test may run `adb`), and the source of `firmware/pico2/main.py` in both its modes under CPython, against stand-ins for `machine`, MicroPython's tick clock, `select` and stdin (`test_recorder_modes.py`, issue #31). `host/capture.py` itself needs
 pyserial (`targets/uno-q/host/requirements.txt`) and a recorder; CI runs it
 only against stand-in `serial` modules: the one `test_capture_trace.py`
 installs, and `tests/fake_serial/`, which fails on request (issue #4).

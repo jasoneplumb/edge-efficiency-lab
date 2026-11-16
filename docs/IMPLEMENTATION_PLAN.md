@@ -21,6 +21,7 @@ State as of 2026-11-15 (archive imported, no release). The work is ordered so th
 - **Structured refusals (#24).** The analyzer, the host recorder and the target script refuse with one JSON object naming the rule, on stdout, with exit status 2, and none of the refusals is a traceback (REQ-022, D34). The analyzer also refuses a trace it cannot read and a line that is not a JSON object, a cut last line included. A suspend the kernel refuses is reported in the same form. Fakes and synthetic records in CI, and pyserial on a pseudo-terminal by hand; `suspend.py` as changed has not run on the board (`docs/VALIDATION.md`).
 - **Deeply nested line (#42).** On Python 3.9 and 3.11 a line nested too deeply for `json.loads` raised `RecursionError` and ended the capture `internal_error`; it is now a `parse_error` on every version (REQ-005, D35, `docs/VALIDATION.md`).
 - **Trials with no power sensor, the code half (#31).** The recorder has a no-sensor mode chosen by a constant, in which it emits no `sample` and says so in `start`; a sensor that does not answer in the normal mode is still an error. The analyzer reports a window with no samples for continuity and wake alone, with no energy figure, and every verdict says whether its record of edges is whole (REQ-023, REQ-024, AC-006, D36). The recorder's source is tested under CPython against stand-ins, not under MicroPython and not on a Pico 2; the analyzer on synthetic records (`docs/VALIDATION.md`). The bench half of #31 is open: no Pico 2 or parts are on the bench.
+- **Host orchestrator for trial cycles (#14, one part).** `targets/uno-q/host/cycle.py` runs a bounded number of trials through `target/trial.py` over adb, stops at the first that does not pass or does not finish inside its time limit, and ends with one JSON summary (REQ-025, D37). Tested against a fake command runner and a fake clock in the `ci` job; **it has not run against the board or a real adb** (`docs/VALIDATION.md`). It cannot recover a board that does not return.
 
 ## Next
 
@@ -42,7 +43,7 @@ In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
    - Idle baseline and external wake (#11).
    - Microcontroller wake and STM32 continuity (#12).
    - Endurance runs and negative controls (#13).
-4. **Phase 4, deferred: unattended cycling**, once a recovery path has been proven by hand (#14).
+4. **Phase 4, deferred: unattended cycling**, once a recovery path has been proven by hand (#14). Written so far: the host orchestrator, with its cycle bound, per-trial time limit and stop at the first failure (above). Still open in #14: its first run on the board, with an operator present; a recovery control the host can actuate, proven on a deliberately hung board; the health assertions after each resume beyond `trial.py`'s Linux-side checks (heartbeat, Wi-Fi, Arduino Bridge); and a control path that needs no password.
 
 ## Open decisions
 

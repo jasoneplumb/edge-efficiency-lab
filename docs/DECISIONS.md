@@ -1189,3 +1189,80 @@ and the analyzer on synthetic records (`docs/VALIDATION.md`). **The recorder
 has not run under MicroPython or on a Pico 2, in either mode.** What a
 Pico 2's I2C bus raises with nothing on it is the stand-in's guess. The
 bench half of #31 is open.
+
+## D37 — a host orchestrator for trial cycles: bounded, stopping at the first failure, with no recovery (2026-11-16)
+
+Issue #14, one part of it. Trials on the UNO Q lose the USB port every time
+(#27), the wrapper reboots the board to get it back (D28), and the loop
+around that was done by hand three times: wait for the serial in
+`adb devices`, start the trial, wait for the board to drop, wait for it to
+return, pull the directory, read the verdict. Issue #14 asks what a host
+wrapper needs before it runs trials on its own. `targets/uno-q/host/cycle.py`
+is the part of that which needs no hardware to write.
+
+**Decided, what bounds it.** `--cycles` is required and limited to 1000; there
+is no default and no "until stopped". Every trial has `--trial-timeout-s`,
+counted from its start command through the pull of its record, default 300 s.
+The run stops at the first trial that is not a pass and starts no other: a
+verdict whose `pass` is not exactly true, a start command that fails, a record
+that cannot be pulled or holds no verdict, and a time limit passed in any
+phase. That is #13's rule, that a run does not advance past a failure. Each
+wait is bounded twice, by the clock and by a count of polls worked out from
+the time left, so the loop ends even if the clock it is given stands still.
+Times that are not finite are refused by the parser.
+
+**Decided, the board is named by serial.** `--serial` is what `adb devices`
+lists, every adb command after the first carries `-s`, and a value with a `/`
+in it is refused: the rule of D12, that a port is resolved by descriptor and
+never by a device name. Only a line that reads exactly `<serial> device`
+counts as the board being there; `offline` and `unauthorized` do not, and a
+failed `adb devices` is neither there nor gone.
+
+**Decided, the password.** `sudo` on the board needs one. It is read from the
+environment variable `--password-env` names and written to the stdin of the
+`adb shell` process, for `sudo -S -p ''`. It is in no argument, and any output
+of a command is stripped of it before it goes into a record. The option's
+value is never echoed either, in case a password is typed there by mistake,
+and the parser takes no abbreviated options, because `--password X` would
+otherwise be read as `--password-env X`. A variable that is unset or empty is
+a refusal before anything is run.
+
+**Decided, the settling time.** After a trial that passed, the run waits
+`--settle-s`, default 10 s, before the next start command. The wait begins
+when the record is in, which is after the board is back on adb, so the time
+from the board's return to the next trial is never less than it.
+
+**Decided, the shape of the output.** One `trial` line appended to
+`cycles.ndjson` when each trial ends, before the next begins, so a run that is
+killed keeps what it had. One summary, on stdout and in `summary.json`. A run
+that stopped early is a summary with exit status 1, not a refusal: it carries
+no `error` field. A refusal is D34's: one object with `error`, exit status 2.
+Anything this script trips on itself is `internal-error` in that form.
+
+**Not decided here, and not provided: recovery.** A board that leaves adb and
+does not come back ends the run as `timed_out`, `phase` `wait_return`,
+`device_returned` false. Nothing is done to the board. A host that can switch
+the supply or pull the power button line, proven on a deliberately hung
+board, is the first item of #14 and is still open, so this is a tool for an
+operator who is at the bench. `SPEC.md` keeps unattended cycling out of
+scope.
+
+**Not covered.** A trial that times out waiting for the board to leave adb is
+not pulled, though the board is still reachable and may hold a record. The
+health assertions #14 lists beyond `trial.py`'s checks (heartbeat, Wi-Fi,
+Arduino Bridge) are not made. A second run on the same board at the same
+time is not prevented. The orchestrator does not check that a snapshot is on
+file (#15).
+
+**Candidates, none measured.** That `adb shell` passes its stdin to `sudo -S`
+on this image and returns the remote command's exit status. That 300 s is
+long enough for a trial and the reboot after it: the time the board takes to
+return has not been recorded. That 10 s is long enough to settle, and that a
+2 s poll is fine for adb. The default remote directory,
+`/home/arduino/eel-trials`, is the one `trial.py`'s docstring uses.
+
+**Evidence and its limit.** 46 tests against a fake command runner, a fake
+clock and a made-up board, and 61 single mutations of which 60 fail the suite
+and one is equivalent (`docs/VALIDATION.md`). **The orchestrator has not run
+against a board or against adb.** No adb command was run while it was
+written.

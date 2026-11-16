@@ -32,7 +32,7 @@ The wake pulse reaches Linux through the UNO Q's VOL_DOWN input on the JCTL conn
 
 ## What a result means here
 - A number is measured on this bench or it is labelled a candidate. Datasheet values, upstream device trees and the archive's own defaults are candidates.
-- The analyzer reports the energy it covered and never fills in missing samples. A window with a gap, a saturated sample or an error record is a failed measurement, not an approximate one.
+- The analyzer reports the energy it covered and never fills in missing samples. A window with a gap, a saturated sample or an error record, or one that runs up to the point where a capture was lost or cut short, is a failed measurement, not an approximate one.
 - A suspend that returns at once is a failure, not a sleep baseline. A requested state that the image does not offer is reported, never replaced by another.
 - This is input power at the 5 V pin. Regulators and peripherals are included, and no internal rail is isolated.
 - A negative result is a result.

@@ -13,6 +13,7 @@ State as of 2026-11-15 (archive imported, no release). The work is ordered so th
 - **Tests for the rules that refuse (#5).** Every rule that makes the analyzer withhold `valid_energy`, the marker lookup, the recorder's `parse_error` and overwrite refusal, and the target script's state selection and suspended-time arithmetic each have a test that was shown to fail when the rule is broken (`docs/VALIDATION.md`). All of it runs on synthetic records and fakes, in the `ci` job. The refusals themselves are still tracebacks, not structured verdicts (#24).
 - **Parse errors (#3).** The analyzer places a `parse_error` between the timed records written before and after it and counts it only in windows that span overlaps. One corrupt line no longer invalidates every window in a trace. Synthetic tests only (`docs/VALIDATION.md`).
 - **Lost recorder (#4).** The host recorder ends the capture at once, with exit status 1, when its serial port fails or either of its threads dies, and ends every trace with a `capture_end` record naming the reason (D27). Tested against a fake serial module in CI and pyserial on a pseudo-terminal by hand; it has not met a Pico (`docs/VALIDATION.md`).
+- **Capture ending (#22).** The analyzer's verdict states how the capture ended, and a window that reaches the last timed record of a capture that was lost or cut short is not valid; one that ends before it is judged as before (REQ-018, D29). Synthetic records, and the `capture_end` records `host/capture.py` writes against the fake serial module (`docs/VALIDATION.md`).
 
 ## Next
 

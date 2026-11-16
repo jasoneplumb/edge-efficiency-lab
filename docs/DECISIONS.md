@@ -708,3 +708,59 @@ which also needs one observed wake pulse and a valid energy window.
 
 **Not decided here.** Whether deep stays in scope (#28), and the supported
 control path for trials on header power (#27).
+
+## D29 — how a capture ended is reported, and invalidates only a window that reaches the loss (2026-11-15)
+
+Issue #22. Since D27 every trace says how its capture ended, or is known to
+be truncated. `host/analyze.py` did not read that, and reported
+`valid_energy` for a window of a trace whose recorder was lost.
+
+**Considered.** Refusing every window of such a trace; reporting the ending
+and leaving `valid_energy` alone; and a rule that places the loss.
+
+**Decided.** The verdict carries `capture_end`: the reason in the trace's
+last record, or null when that record is not a `capture_end`. An ending by
+the operator (`quit`, `stdin_closed`, `interrupted`) costs nothing. Any
+other ending, and a truncated trace, is a loss that lies after the last
+record with `t_us` in the trace, in file order. A window that ends at that
+time or later is not valid, and `capture_lost_in_window` says that this is
+why. A window that ends before it is judged on its own records.
+
+**Why not refuse the trace.** A recorder lost in the fortieth minute says
+nothing about a window in the fifth. `capture.py` writes records in arrival
+order, so a trace is a prefix of the stream, and a window whose records are
+all followed by a later timed record is whole. Refusing it would throw away
+a sound measurement, and a negative result is a result.
+
+**Why not a field alone.** A window that runs up to the point of loss may be
+short of records nobody can count: the coverage rule allows 2% to be
+missing, and events have no sequence number. A verdict of `valid_energy`
+there would be the silent pass the issue reports.
+
+**Why this placement.** It is the rule REQ-008 already has for a
+`parse_error`, which has no `t_us` either: it lies between its timed
+neighbours in file order, ends included. A loss at the end of the file has
+one neighbour, the last timed record. The same comparison, `<=`, is used.
+
+**An unknown reason is a failure.** The operator's three are named; anything
+else, including a reason added to `capture.py` later, invalidates until the
+analyzer is taught otherwise.
+
+**Its own field, not `error_records`.** A truncated trace has no record to
+count, and the reader of a verdict should see which rule fired.
+
+**`report()` takes `whole`.** The archive's tests, and those of #5 and #3,
+call `report()` on bare lists of samples that end where the window ends.
+Those are not traces, and reading them as truncated ones would fail the
+archive's own `test_analysis.py`, which stays as received. The command line
+always passes `whole=True`; without it no claim about the ending is made and
+neither field appears.
+
+**Not decided here.** A trace cut in the middle of a line is refused by a
+traceback (#24). An undrained port on a clean ending (#23) is still treated
+as costing nothing.
+
+**Evidence and its limit.** Synthetic records, and `capture_end` records
+written by `capture.py` against the fake serial module
+(`docs/VALIDATION.md`). That the recorder emits in time order is read from
+`firmware/pico2/main.py` and not measured.

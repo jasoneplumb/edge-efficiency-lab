@@ -324,7 +324,9 @@ class MarkerLookup(unittest.TestCase):
             return out.getvalue()
 
     def test_command_line_reports_the_window_between_two_marks(self):
-        verdict = json.loads(self.run_main(self.trace(), 'sleep', 'awake'))
+        # The window runs to the trace's last record, so the trace must say the operator ended it (REQ-018, issue #22).
+        ended = self.trace() + [dict(type='capture_end', reason='quit', detail=None)]
+        verdict = json.loads(self.run_main(ended, 'sleep', 'awake'))
         self.assertEqual(verdict['duration_s'], 1.0)
         self.assertEqual(verdict['samples'], 101)
         self.assertTrue(verdict['valid_energy'])

@@ -13,7 +13,16 @@ def errors(records,start,end):
         elif err: held+=1
     return bad+held*hit(lo,math.inf)
 
-def report(records,start,end):
+def ending(records,end):
+    """How the capture ended, by the trace's last record: capture.py's reason, or None for a trace cut short before one was written.
+    Unless the operator ended it, records were lost after the last timed one in file order, and a window that reaches that one pays."""
+    last=records[-1] if records else {}
+    why=last.get('reason') if last.get('type')=='capture_end' else None
+    lo=([-math.inf]+[r['t_us'] for r in records if 't_us' in r])[-1]
+    return why,why not in ('quit','stdin_closed','interrupted') and lo<=end
+
+def report(records,start,end,whole=False):
+    """whole: the records are a whole trace file, so its last record says how the capture ended."""
     if end<=start: raise ValueError('nonpositive window')
     samples=[r for r in records if r.get('type')=='sample' and start<=r['t_us']<=end]
     if len(samples)<2: raise ValueError('not enough samples')
@@ -29,8 +38,9 @@ def report(records,start,end):
     boots=[r['t_us'] for r in events if r.get('name')=='boot' and r.get('level')==1]
     duration=(end-start)/1e6
     bad=errors(records,start,end)
-    valid=covered/duration>=.98 and gaps==0 and bad==0 and not any(r.get('saturated') for r in samples)
-    return {'duration_s':duration,'covered_s':covered,'coverage_fraction':covered/duration,
+    why,lost=ending(records,end) if whole else (None,False)
+    valid=covered/duration>=.98 and gaps==0 and bad==0 and not lost and not any(r.get('saturated') for r in samples)
+    r={'duration_s':duration,'covered_s':covered,'coverage_fraction':covered/duration,
             'samples':len(samples),'gap_intervals':gaps,'error_records':bad,'valid_energy':valid,
             'energy_j_covered_only':energy,'mean_w_covered':energy/covered if covered else None,
             'median_w':statistics.median(r['p'] for r in samples),
@@ -38,6 +48,8 @@ def report(records,start,end):
             'heartbeat_edges':len(hb),'max_heartbeat_gap_s':max((b-a for a,b in zip([start]+hb,hb+[end])),default=0)/1e6,
             'boot_rising_edges':len(boots),'wake_rising_edges':len(wake),
             'wake_to_end_s':(end-wake[0])/1e6 if len(wake)==1 else None}
+    if whole: r.update(capture_end=why,capture_lost_in_window=lost)
+    return r
 
 def mark(records,name):
     matches=[r['t_us'] for r in records if r.get('type')=='mark' and r.get('name')==name]
@@ -47,5 +59,5 @@ def mark(records,name):
 def main():
     p=argparse.ArgumentParser();p.add_argument('trace');p.add_argument('--start',required=True);p.add_argument('--end',required=True);a=p.parse_args()
     with open(a.trace) as f: records=[json.loads(l) for l in f if l.strip()]
-    print(json.dumps(report(records,mark(records,a.start),mark(records,a.end)),indent=2))
+    print(json.dumps(report(records,mark(records,a.start),mark(records,a.end),whole=True),indent=2))
 if __name__=='__main__':main()

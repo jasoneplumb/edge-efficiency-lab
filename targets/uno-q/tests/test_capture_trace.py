@@ -274,6 +274,12 @@ class ParseErrors(CaptureCase):
         for line in (b'5', b'[1, 2]', b'"sample"', b'null'):
             self.assert_parse_error(line, line.decode())
 
+    def test_a_deeply_nested_line(self):
+        # json.loads raises RecursionError, not ValueError, on Python 3.9 and 3.11 (issue #42).
+        line = b'[' * 2000
+        self.assert_parse_error(line, line.decode())
+        self.assert_parse_error(b'{"a":' * 2000, (b'{"a":' * 2000).decode())
+
     def test_bytes_that_are_not_utf8(self):
         self.assert_parse_error(b'{"type": "sample", "v": \xff\xfe}', '{"type": "sample", "v": ��}')
 

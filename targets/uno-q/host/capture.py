@@ -44,7 +44,7 @@ def main():
             return threading.Thread(target=run,daemon=True)
         def put(line,whole=True):  # False once capture_end is written
             try: r=json.loads(line); assert whole and isinstance(r,dict)
-            except (ValueError,AssertionError):
+            except (ValueError,AssertionError,RecursionError):  # RecursionError: a deeply nested line on Python 3.9 and 3.11; 3.12+ raises ValueError (issue #42)
                 r={'type':'parse_error','raw':line.decode(errors='replace')}
                 if not whole: r['cut']=True  # the ending cut it: before an operator's capture_end the analyzer does not count it (issue #39)
             r['host_monotonic_ns']=time.monotonic_ns()

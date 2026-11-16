@@ -1082,3 +1082,24 @@ still tracebacks. `capture.py` after a capture has begun is D27's.
 changed has not run on the UNO Q: that the kernel's refusal of `deep` reaches
 it as an `OSError` from that write is read from the trial records, not
 re-measured.
+
+## D35 — a line json cannot parse for depth is a parse error (2026-11-16)
+
+Issue #42. On Python 3.9 and 3.11, `json.loads` of a deeply nested line raises
+`RecursionError`, a `RuntimeError`, not a `ValueError`. `host/capture.py` caught
+only the second, so the reader thread died and the capture ended
+`internal_error`, losing everything after one corrupt line. On 3.12 and later
+the same line raises `JSONDecodeError`.
+
+**Decision.** The lab does not narrow the Python versions it runs on to avoid
+this. `put` catches `RecursionError` with `ValueError`, so the line is a
+`parse_error` as REQ-005 says, on every version. The test builds the line
+itself and does not depend on the interpreter's recursion limit being reached
+by a particular depth beyond 2000 levels.
+
+**Not covered.** `analyze.py` reads a trace it wrote itself and is not given
+such lines. Other exceptions from `json.loads` or `.decode` are not caught; none
+is known.
+
+**Evidence and its limit.** The new test, mutation-checked on 3.11, and the
+suite on 3.11 and 3.12 (`docs/VALIDATION.md`). 3.9 was not run here.

@@ -32,6 +32,9 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 
 - `targets/uno-q/host/unoq-ssh.sh`: open an SSH session on the board, finding its address from `UNOQ_HOST`, adb or the last lookup. SSH over Wi-Fi was still up after an s2idle resume, measured once (#27)
 
+- `docs/VALIDATION.md` and `targets/uno-q/trials/`: the board on 2026-11-16 with no fixture: 10 of 10 and 100 of 100 s2idle trials through `host/cycle.py`; the STM32's own clock, read through the debug port, advancing through five s2idle suspends; deep narrowed to a refusal at the firmware call (#28); and the stock STM32 flash image written back after one failed attempt (#15). No power figure
+- Issue #55: make the continuity probe part of the wake sketch and of a trial
+
 ### Fixed
 - `targets/uno-q/host/analyze.py`: a `parse_error` record is placed between the timed records written before and after it and counted only in windows that span overlaps. One corrupt line anywhere in a trace used to make `valid_energy` false for every window (#3)
 - `targets/uno-q/host/capture.py`: a lost recorder ends the capture at once with exit status 1, where it used to stop recording and wait for the operator's next line. Every capture now ends with a `capture_end` record naming the reason, so a trace without one is known to be truncated (SPEC REQ-016, D27). The first change to an imported file. Tested against a fake serial module and, by hand, pyserial 3.5 on a pseudo-terminal; not against a Pico (#4)

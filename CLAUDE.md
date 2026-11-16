@@ -10,9 +10,11 @@ checked and what was not. Update all three in the change that affects them.
 fixture.** The first experiment is in `targets/uno-q/`, imported verbatim from
 the UNO Q Power Lab archive, revision 0.1 (issue #1, D25). The archive states
 that no physical test was performed in creating it. What has been measured
-is the Linux side of a bare, USB-powered UNO Q: s2idle resumes on an RTC
-alarm, deep cannot be entered on its image (#28), and the USB port is lost on
-every attempt (#27). The records are in `targets/uno-q/trials/` and the
+is a bare, USB-powered UNO Q with no fixture: s2idle resumes on an RTC alarm,
+100 times of 100 on fresh boots; the STM32's own clock keeps counting through
+an s2idle suspend, read through the debug port (not the pins); deep cannot be
+entered on its image (#28); and the USB port is lost on every attempt (#27),
+while SSH over Wi-Fi comes back. The records are in `targets/uno-q/trials/` and the
 account in `docs/VALIDATION.md`. Never write a power, timing or wake figure into this repository without the
 trace that produced it, and label datasheet, upstream and default values as
 candidates.
@@ -116,5 +118,7 @@ same change.
   `<type>(<scope>): <description>`.
 - **GitHub repo: Private. Not a template.**
 - Create a GitHub issue before starting work, and check for duplicates first.
+  Issue titles carry a conventional-commit prefix: `feat(uno-q): ...`,
+  `fix(uno-q): ...`.
 - Add the `review-requested` label to PRs as a separate step after creation
   to trigger Claude review.

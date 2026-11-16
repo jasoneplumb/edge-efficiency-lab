@@ -1,0 +1,95 @@
+{
+  "type": "summary",
+  "serial": "2707241677",
+  "mode": "s2idle",
+  "out": "~/edge-efficiency-lab-trials/2707241677/cycle-2026-11-16T170318Z-s2idle-x10",
+  "cycles_requested": 10,
+  "cycles_attempted": 10,
+  "cycles_passed": 10,
+  "pass": true,
+  "stopped": "completed",
+  "timed_out": false,
+  "first_failure": null,
+  "trials": [
+    {
+      "cycle": 1,
+      "name": "2026-11-16T170318Z-s2idle-rtc20-cycle001",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.663679003,
+      "time_to_drop_s": 2.654,
+      "time_to_return_s": 62.732
+    },
+    {
+      "cycle": 2,
+      "name": "2026-11-16T170431Z-s2idle-rtc20-cycle002",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.616617544,
+      "time_to_drop_s": 2.622,
+      "time_to_return_s": 61.973
+    },
+    {
+      "cycle": 3,
+      "name": "2026-11-16T170543Z-s2idle-rtc20-cycle003",
+      "outcome": "pass",
+      "estimated_suspended_s": 20.179960408,
+      "time_to_drop_s": 2.594,
+      "time_to_return_s": 62.077
+    },
+    {
+      "cycle": 4,
+      "name": "2026-11-16T170655Z-s2idle-rtc20-cycle004",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.641350616,
+      "time_to_drop_s": 2.63,
+      "time_to_return_s": 62.084
+    },
+    {
+      "cycle": 5,
+      "name": "2026-11-16T170807Z-s2idle-rtc20-cycle005",
+      "outcome": "pass",
+      "estimated_suspended_s": 20.106232023,
+      "time_to_drop_s": 2.637,
+      "time_to_return_s": 62.147
+    },
+    {
+      "cycle": 6,
+      "name": "2026-11-16T170919Z-s2idle-rtc20-cycle006",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.49747369,
+      "time_to_drop_s": 2.592,
+      "time_to_return_s": 62.027
+    },
+    {
+      "cycle": 7,
+      "name": "2026-11-16T171031Z-s2idle-rtc20-cycle007",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.996301502,
+      "time_to_drop_s": 2.615,
+      "time_to_return_s": 61.947
+    },
+    {
+      "cycle": 8,
+      "name": "2026-11-16T171143Z-s2idle-rtc20-cycle008",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.574303794,
+      "time_to_drop_s": 2.633,
+      "time_to_return_s": 59.965
+    },
+    {
+      "cycle": 9,
+      "name": "2026-11-16T171253Z-s2idle-rtc20-cycle009",
+      "outcome": "pass",
+      "estimated_suspended_s": 20.248073274,
+      "time_to_drop_s": 2.635,
+      "time_to_return_s": 62.034
+    },
+    {
+      "cycle": 10,
+      "name": "2026-11-16T171405Z-s2idle-rtc20-cycle010",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.749106295,
+      "time_to_drop_s": 2.644,
+      "time_to_return_s": 59.992
+    }
+  ]
+}

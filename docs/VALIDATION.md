@@ -566,3 +566,48 @@ Checked 2026-11-15 with git 2.50.1, against the change that added the records (`
 - **NOT PERFORMED**: `suspend.py` as changed on the UNO Q. Not shown, and candidates until a refused `deep` trial is run with it: that the kernel log then shows one `PM: suspend entry (deep)` and `fail` rises by 1; that the refusal still reaches the script as `OSError 22` from the one write; and that a successful s2idle suspend behaves as it did, the write returning after resume. The copies of `suspend.py` already on the board are the script as it was.
 - **Not changed**: a write to `mem_sleep` that raises is still a traceback (D34). `target/trial.py` and `target/snapshot.py` write to `/sys` with the same `write_text` (#54). The file is opened without `O_TRUNC`, which `write_text` passed; that this makes no difference to a sysfs attribute is taken from how such attributes work, not measured. A short write is not checked for.
 - **The earlier records stand as recorded**: the `fail` of 2 in the four `deep` trials counts two requests, both made by the script. "What issues the second attempt", left open in the account of those trials above, is answered by the host run in this section, not by a new measurement on the board.
+
+## The board on 2026-11-16: endurance, continuity, deep, and the flash write-back (issues #12, #13, #14, #15, #28)
+
+Unit `2707241677`, Debian 13.2, kernel `6.16.7-g0dd6551ae96b`, powered over USB-C from a Mac, controlled over adb and over SSH on Wi-Fi. **No fixture**: no INA228, no Pico 2, nothing on the headers. Nothing below is a power figure, an observed pin, or an observed wake pulse. Records are in `targets/uno-q/trials/`, named in each item; full trial directories and journals are on the bench host.
+
+### Endurance through `host/cycle.py` (issues #13, #14)
+
+- **`cycle.py`'s first runs against a board**, with the merged `target/trial.py`, s2idle, a 20 s RTC alarm, a reboot after each trial to restore adb.
+- **10 of 10 pass** (`cycle-2026-11-16T170318Z-s2idle-x10`): suspended 19.5 to 20.2 s, median 19.7 s; back on adb 60.0 to 62.7 s after the start of each trial.
+- **100 of 100 pass** (`cycle-2026-11-16T171521Z-s2idle-x100`), two hours, unattended: suspended 19.4 to 20.5 s, median 20.0 s; back on adb 60.0 to 62.4 s. The run did not stop early and nothing timed out.
+- **What a pass is here**: `trial.py`'s Linux-side verdict (the script exited zero, an after-record, the same boot ID, a positive suspended time, the success counter up by one, the failure counter unchanged). It is not AC-003 or AC-005, which need the wake pulse and an energy window. Each trial is followed by a reboot, so this is 100 suspends on 100 fresh boots, not 100 consecutive suspends on one boot. As SPEC says of 100 of 100, it is preliminary evidence, not proof of reliability.
+- **Not run**: the negative controls of #13, and `cycle.py`'s stop conditions on a board (a failing or non-returning trial has run against the fake only).
+
+### The STM32 through an s2idle suspend (issue #12, the continuity question)
+
+- **Method.** A scratch variant of the wake sketch (`eel_continuity.ino` in `continuity-2026-11-16T191835Z`, SHA-256 of the uploaded `elf-zsk.bin` `f804876007f0a8071d3d3597ff0a81236b39a9e3753bde9a39816036d748f764`) keeps a block in RAM: two magic words, `millis()` at the last loop pass, and a loop counter. A script on the board found the block by scanning SRAM through the board's own OpenOCD and read it before and after each of five s2idle trials, **without halting or resetting the core**. Linux's `CLOCK_BOOTTIME`, which counts suspended time, was read with each.
+- **Awake check**: over three intervals of about 3.1 s the microcontroller's `millis()` advanced 0.998 to 1.000 ms per Linux millisecond. This check was read from a terminal and is not in a committed file.
+- **Result, 5 of 5** (`probe.txt`):
+
+| Trial | Linux elapsed | STM32 `millis()` elapsed | Difference | Linux suspended | Loop passes per second |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 26824 ms | 26800 ms | -24 ms | 20.04 s | 909 |
+| 2 | 26983 ms | 26964 ms | -19 ms | 20.11 s | 909 |
+| 3 | 26825 ms | 26835 ms | +10 ms | 19.98 s | 909 |
+| 4 | 26851 ms | 26739 ms | -112 ms | 19.99 s | 909 |
+| 5 | 26946 ms | 27038 ms | +92 ms | 20.15 s | 909 |
+
+- **What this shows**: across intervals of which Linux spent about 20 s suspended, the STM32's clock advanced by the whole interval, never went backwards, and its loop ran at the same rate throughout. **In s2idle, on USB power, on this unit, the STM32 kept executing and was not reset.**
+- **What it does not show**: the pins (the heartbeat on D3 was not observed); anything about `deep`, which this image cannot enter; behaviour on header power; and the STM32 waking Linux, which needs the wake wiring.
+- **A flaw in the probe, kept in the record**: its fifth word, a complement of the tick word meant to expose a torn read, reads `torn` on every line. The reader takes five separate reads milliseconds apart, so the tick has always moved on. The word proves nothing either way and is ignored above (#55).
+- The differences of up to 112 ms are the spread of the two reads around each trial, each taken through a bit-banged debug port; they are not a measurement of clock drift.
+
+### `deep`, narrowed (issue #28)
+
+- **One write is one refusal** (`2026-11-16-deep-single-write`): one `echo mem > /sys/power/state` with `deep` selected gives `write error: Invalid argument`, `fail` 0 to 1, `last_failed_errno: -22`, one new `PM: suspend entry`. The two entries per trial seen earlier were `suspend.py` writing twice (#52, since fixed).
+- **The firmware reports the call as supported**: `/sys/kernel/debug/psci` read PSCIv1.0 with `SYSTEM_SUSPEND is supported`; that read was taken from a terminal and is quoted on issue #28, not in a committed file. The refusal follows `psci: CPUn killed` for CPUs 3, 2 and 1 and precedes any suspended time, with no failed device or step. **Likely, not shown**: that the firmware returns invalid-parameters to the system-suspend call.
+- On that attempt the USB device port was lost (`udc: not attached` in the record).
+
+### Writing the STM32 flash back (issue #15)
+
+- **Before**: the `issue-9` droid's upload had replaced the stock firmware (PR #49). A full read of the flash as it then was is saved on the bench host (SHA-256 `3508bfffe439c7e986288f4af993eda5c9d620899ea2f0d048b8428829701945`); it differs from the stock image in 84 of 512 4 KB blocks, in the Zephyr core region as well as the sketch region.
+- **First attempt: FAILED** (`2026-11-16-stm32-flash-writeback/writeback-stock.log`). The whole 2 MB stock image in one `flash write_image erase` after `reset; halt`, the sequence the board's own `arduino-flash.sh` uses: the erase completed, then `timeout waiting for algorithm` and `block write failed` at offset 0. The log's read-back hash matches neither image; the flash was fully erased. **The microcontroller had no firmware for about ten minutes.**
+- **Second attempt: PASS.** After `reset halt`, the two regions that hold data were written separately onto the blank flash, each followed by `verify_image`: 237568 bytes at `0x08000000` and 49152 bytes at `0x080F0000`. A full re-read was byte-identical to the stock image. The trace is `2026-11-16-stm32-flash-writeback/readback-files.txt`: the sizes, modification times and SHA-256 of the image and of both read-backs as they lie on the board, and `cmp` of each read-back against the image, taken from those files three hours later. The read-back after the first attempt is all `0xFF`; the one after the second has the stock image's hash, `d7e482ac4c8d4a5e0fd858f0f25d223372a9f4ac2165bdf4df6ac21d798e2037`. Both read-back files are also on the bench host under `~/edge-efficiency-lab-backup/2707241677/2026-11-16-flash-writeback/`. **Not in a trace**: the write and verify commands of the second attempt, which were typed and whose output was in `/tmp` on the board and is gone; they are quoted on issue #15. That the core ran afterwards was read from a terminal.
+- **Not established**: why the first form failed, and whether the second form works from a flash that is not already blank. It is shown once.
+- **State now**: the continuity sketch above was uploaded afterwards, so the board is **not** on stock firmware as this is written.

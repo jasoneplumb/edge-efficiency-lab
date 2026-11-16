@@ -34,7 +34,7 @@ In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
    - Build the fixture and calibrate the INA228 (#7).
    - Bring up the Pico 2 recorder and measure its timing (#8).
    - Finish the backup (#15), before any further change to the board: the snapshot with `target/snapshot.py` and one restore of the runtime settings are done (2026-11-16). Still open: show that the saved STM32 flash image can be written back; confirm the procedure for reflashing the stock Linux image for this board revision.
-   - Bring up the STM32 wake sketch (#9).
+   - Bring up the STM32 wake sketch (#9): compiled for `arduino:zephyr:unoq:wait_linux_boot=no` and uploaded (2026-11-16); its outputs have not been observed (no recorder or DMM attached), see docs/VALIDATION.md.
    - Survey the Linux image: sleep states and the wake key (#10).
      Measured 2026-11-16 without the fixture: s2idle resumes on an RTC alarm, deep cannot be entered on this image (#28), and the USB port is lost on every attempt (#27). Trials run through `target/trial.py` (#29). The `evtest` pulse check is still open.
    - No INA228 is on the bench: the sensor-dependent work is collected in #30, and wake and continuity trials without it are #31. The recorder's no-sensor mode and the analyzer's continuity verdict are written (above). Still open in #31, and waiting on a Pico 2, two NMOS, the selector and resistors: the low-current half of the wiring, the VOL_DOWN checks before Q1 touches JCTL (#18, #7), the sketch bring-up (#9), the `evtest` key check (#10), and Phase 1 and Phase 2 judged on their non-energy conditions (AC-006). The recorder's first run on a Pico 2 is part of that, in either mode.

@@ -8,14 +8,14 @@ import contextlib
 import io
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'host'))
 import analyze
-from analyze import mark, report
+from analyze import Refusal, mark, report
 
 # 1/64 s. Exact in binary floating point, so a coverage fraction built from
 # whole steps is exact and the 98% threshold can be met with equality.
@@ -113,14 +113,14 @@ class SampleRules(unittest.TestCase):
 
     def test_window_must_be_positive_and_hold_two_samples(self):
         d = samples(101)
-        with self.assertRaises(ValueError):
-            report(d, 500000, 500000)
-        with self.assertRaises(ValueError):
-            report(d, 500000, 400000)
-        with self.assertRaises(ValueError):
-            report(d, 500001, 509999)  # no sample
-        with self.assertRaises(ValueError):
-            report(d, 500000, 509999)  # one sample
+        for start, end, why in (
+                (500000, 500000, dict(error='window-not-positive', start_us=500000, end_us=500000)),
+                (500000, 400000, dict(error='window-not-positive', start_us=500000, end_us=400000)),
+                (500001, 509999, dict(error='too-few-samples', samples=0)),
+                (500000, 509999, dict(error='too-few-samples', samples=1))):
+            with self.assertRaises(Refusal) as raised:
+                report(d, start, end)
+            self.assertEqual(raised.exception.why, why)
 
 
 class CoverageThreshold(unittest.TestCase):
@@ -280,66 +280,152 @@ class MarkerLookup(unittest.TestCase):
         return ([dict(type='start', t_us=0)] + samples(301, first_us=10)
                 + [dict(type='mark', name='sleep', t_us=1000010), dict(type='mark', name='awake', t_us=2000010)])
 
+    def assert_refused(self, records, name, error, count):
+        with self.assertRaises(Refusal) as raised:
+            mark(records, name)
+        self.assertEqual(raised.exception.why, dict(error=error, mark=name, count=count))
+
     def test_single_mark_gives_its_time(self):
         self.assertEqual(mark(self.trace(), 'sleep'), 1000010)
         self.assertEqual(mark(self.trace(), 'awake'), 2000010)
 
     def test_missing_mark_is_refused(self):
-        with self.assertRaisesRegex(ValueError, 'nosuch'):
-            mark(self.trace(), 'nosuch')
-        with self.assertRaises(ValueError):
-            mark([], 'sleep')
+        self.assert_refused(self.trace(), 'nosuch', 'mark-missing', 0)
+        self.assert_refused([], 'sleep', 'mark-missing', 0)
 
     def test_duplicated_mark_is_refused(self):
         d = self.trace() + [dict(type='mark', name='sleep', t_us=2500000)]
-        with self.assertRaisesRegex(ValueError, 'sleep'):
-            mark(d, 'sleep')
+        self.assert_refused(d, 'sleep', 'mark-repeated', 2)
         self.assertEqual(mark(d, 'awake'), 2000010)
 
     def test_mark_repeated_at_the_same_time_is_still_refused(self):
         d = self.trace() + [dict(type='mark', name='sleep', t_us=1000010)]
-        with self.assertRaises(ValueError):
-            mark(d, 'sleep')
+        self.assert_refused(d, 'sleep', 'mark-repeated', 2)
 
     def test_only_mark_records_are_marks(self):
         d = self.trace() + [event('sleep', 1500000), dict(type='command_error', name='awake', t_us=1600000)]
         self.assertEqual(mark(d, 'sleep'), 1000010)
         self.assertEqual(mark(d, 'awake'), 2000010)
-        with self.assertRaises(ValueError):
-            mark(d, 'heartbeat')
+        self.assert_refused(d, 'heartbeat', 'mark-missing', 0)
 
     def test_names_match_exactly(self):
         for name in ('slee', 'sleep ', 'Sleep', ''):
-            with self.assertRaises(ValueError):
-                mark(self.trace(), name)
+            self.assert_refused(self.trace(), name, 'mark-missing', 0)
 
-    def run_main(self, records, start, end):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = pathlib.Path(tmp) / 'trace.ndjson'
-            path.write_text(''.join(json.dumps(r) + '\n' for r in records))
-            out = io.StringIO()
-            with mock.patch.object(sys, 'argv', ['analyze.py', str(path), '--start', start, '--end', end]), \
-                    contextlib.redirect_stdout(out):
-                analyze.main()
-            return out.getvalue()
+
+
+class CommandLine(unittest.TestCase):
+    """analyze.py as it is run: one JSON object on stdout, a verdict with exit status 0 or a refusal with 2 (issue #24)."""
+
+    trace = MarkerLookup.trace
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = pathlib.Path(tmp.name) / 'trace.ndjson'
+
+    def write(self, records, tail=''):
+        self.path.write_text(''.join(json.dumps(r) + '\n' for r in records) + tail)
+
+    def run_main(self, start='sleep', end='awake'):
+        """Returns (exit status, the one JSON object on stdout). A refusal that raises fails the test here."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = analyze.main([str(self.path), '--start', start, '--end', end])
+        return status, json.loads(out.getvalue())
+
+    def assert_refused(self, why, **marks):
+        self.assertEqual(self.run_main(**marks), (2, why))
 
     def test_command_line_reports_the_window_between_two_marks(self):
         # The window runs to the trace's last record, so the trace must say the operator ended it (REQ-018, issue #22).
-        ended = self.trace() + [dict(type='capture_end', reason='quit', detail=None)]
-        verdict = json.loads(self.run_main(ended, 'sleep', 'awake'))
+        self.write(self.trace() + [dict(type='capture_end', reason='quit', detail=None)])
+        status, verdict = self.run_main()
+        self.assertEqual(status, 0)
+        self.assertNotIn('error', verdict)
         self.assertEqual(verdict['duration_s'], 1.0)
         self.assertEqual(verdict['samples'], 101)
         self.assertTrue(verdict['valid_energy'])
         self.assertAlmostEqual(verdict['energy_j_covered_only'], .5)
 
-    def test_command_line_refuses_a_missing_or_duplicated_mark(self):
-        with self.assertRaises(ValueError):
-            self.run_main(self.trace(), 'sleep', 'nosuch')
-        with self.assertRaises(ValueError):
-            self.run_main(self.trace(), 'nosuch', 'awake')
-        duplicated = self.trace() + [dict(type='mark', name='awake', t_us=2500000)]
-        with self.assertRaises(ValueError):
-            self.run_main(duplicated, 'sleep', 'awake')
+    def test_a_window_that_is_not_valid_is_a_verdict_and_not_a_refusal(self):
+        d = self.trace()
+        del d[150]  # a sample inside the window
+        self.write(d + [dict(type='capture_end', reason='quit', detail=None)])
+        status, verdict = self.run_main()
+        self.assertEqual(status, 0)
+        self.assertNotIn('error', verdict)
+        self.assertFalse(verdict['valid_energy'])
+
+    def test_a_missing_mark_is_refused(self):
+        self.write(self.trace())
+        self.assert_refused(dict(error='mark-missing', mark='nosuch', count=0), end='nosuch')
+        self.assert_refused(dict(error='mark-missing', mark='nosuch', count=0), start='nosuch')
+
+    def test_a_duplicated_mark_is_refused(self):
+        self.write(self.trace() + [dict(type='mark', name='awake', t_us=2500000)])
+        self.assert_refused(dict(error='mark-repeated', mark='awake', count=2))
+
+    def test_marks_in_the_wrong_order_are_refused(self):
+        self.write(self.trace())
+        self.assert_refused(dict(error='window-not-positive', start_us=2000010, end_us=1000010),
+                            start='awake', end='sleep')
+
+    def test_a_window_with_fewer_than_two_samples_is_refused(self):
+        self.write(self.trace() + [dict(type='mark', name='soon', t_us=1005010)])
+        self.assert_refused(dict(error='too-few-samples', samples=1), end='soon')
+
+    def test_a_trace_that_cannot_be_read_is_refused(self):
+        status, why = self.run_main()  # never written
+        self.assertEqual((status, why['error']), (2, 'trace-unreadable'))
+        self.assertIn('FileNotFoundError', why['detail'])
+        self.path.write_bytes(b'{"type": "mark", "name": "sleep", "t_us": 1}\n\xff\xfe\n')
+        status, why = self.run_main()
+        self.assertEqual((status, why['error']), (2, 'trace-unreadable'))
+        self.assertIn('UnicodeDecodeError', why['detail'])
+
+    def test_a_trace_cut_in_the_middle_of_a_line_is_refused_and_the_line_is_named(self):
+        # From #22: such a trace used to end the analyzer on a JSONDecodeError.
+        self.write(self.trace(), tail='{"type": "sam')
+        status, why = self.run_main()
+        self.assertEqual((status, why['error'], why['line']), (2, 'trace-malformed', len(self.trace()) + 1))
+        self.assertIn('JSONDecodeError', why['detail'])
+
+    def test_a_line_that_is_not_a_json_object_is_refused(self):
+        for n, line in ((1, '[1, 2]'), (1, '7'), (1, 'null'), (1, 'not json')):
+            self.write([], tail=line + '\n' + ''.join(json.dumps(r) + '\n' for r in self.trace()))
+            status, why = self.run_main()
+            self.assertEqual((status, why['error'], why['line']), (2, 'trace-malformed', n), line)
+
+    def test_blank_lines_are_not_records_and_do_not_shift_the_line_number(self):
+        self.write(self.trace()[:2], tail='\n  \n{"type": "sam\n')
+        self.assertEqual(self.run_main()[1]['line'], 5)
+        self.write(self.trace() + [dict(type='capture_end', reason='quit', detail=None)], tail='\n\n')
+        self.assertEqual(self.run_main()[0], 0)
+
+    def test_a_record_the_analyzer_cannot_use_is_refused_and_not_a_traceback(self):
+        d = self.trace()
+        del d[150]['p']
+        self.write(d)
+        status, why = self.run_main()
+        self.assertEqual((status, why), (2, dict(error='internal-error', detail="KeyError: 'p'")))
+
+    def run_script(self, start='sleep', end='awake'):
+        return subprocess.run([sys.executable, str(pathlib.Path(analyze.__file__)), str(self.path),
+                               '--start', start, '--end', end], capture_output=True, text=True, timeout=60)
+
+    def test_the_script_exits_2_on_a_refusal_with_nothing_on_stderr(self):
+        self.write(self.trace())
+        for marks, error in ((dict(end='nosuch'), 'mark-missing'), (dict(start='awake', end='sleep'), 'window-not-positive')):
+            done = self.run_script(**marks)
+            self.assertEqual((done.returncode, done.stderr), (2, ''))
+            self.assertEqual(json.loads(done.stdout)['error'], error)
+
+    def test_the_script_exits_0_on_a_verdict(self):
+        self.write(self.trace() + [dict(type='capture_end', reason='quit', detail=None)])
+        done = self.run_script()
+        self.assertEqual((done.returncode, done.stderr), (0, ''))
+        self.assertTrue(json.loads(done.stdout)['valid_energy'])
 
 
 if __name__ == '__main__':

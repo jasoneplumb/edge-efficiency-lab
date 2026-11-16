@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
-"""Integrate user-selected, explicitly marked windows. Never bridge lost samples."""
-import argparse,json,statistics,math
+"""Integrate user-selected, explicitly marked windows. Never bridge lost samples.
+
+One JSON object on stdout: the verdict, exit status 0 whether or not `valid_energy`,
+or a refusal, which has an `error` field and no verdict's field, exit status 2 (issue #24).
+"""
+import argparse,json,statistics,math,sys
 
 OPERATOR=('quit','stdin_closed','interrupted')
+
+class Refusal(Exception):
+    """An analysis that is not made. `why` is what main() prints: `error` names the rule, the rest is what broke it."""
+    def __init__(self,error,**why): super().__init__(error); self.why={'error':error,**why}
 
 def errors(records,start,end):
     """Count error records in the window. One without t_us (the host's parse_error) lies between its timed neighbours in file order."""
@@ -31,9 +39,9 @@ def cut_line(records):
 
 def report(records,start,end,whole=False):
     """whole: the records are a whole trace file, so its last record says how the capture ended."""
-    if end<=start: raise ValueError('nonpositive window')
+    if end<=start: raise Refusal('window-not-positive',start_us=start,end_us=end)
     samples=[r for r in records if r.get('type')=='sample' and start<=r['t_us']<=end]
-    if len(samples)<2: raise ValueError('not enough samples')
+    if len(samples)<2: raise Refusal('too-few-samples',samples=len(samples))
     energy=covered=0.; gaps=0
     for a,b in zip(samples,samples[1:]):
         dt=(b['t_us']-a['t_us'])/1e6
@@ -62,11 +70,30 @@ def report(records,start,end,whole=False):
 
 def mark(records,name):
     matches=[r['t_us'] for r in records if r.get('type')=='mark' and r.get('name')==name]
-    if len(matches)!=1: raise ValueError('Expected exactly one marker: '+name)
+    if len(matches)!=1: raise Refusal('mark-repeated' if matches else 'mark-missing',mark=name,count=len(matches))
     return matches[0]
 
-def main():
-    p=argparse.ArgumentParser();p.add_argument('trace');p.add_argument('--start',required=True);p.add_argument('--end',required=True);a=p.parse_args()
-    with open(a.trace) as f: records=[json.loads(l) for l in f if l.strip()]
-    print(json.dumps(report(records,mark(records,a.start),mark(records,a.end),whole=True),indent=2))
-if __name__=='__main__':main()
+def said(e): return '%s: %s'%(type(e).__name__,e)
+
+def load(path):
+    """The trace's records. A line that is not a JSON object is not one capture.py wrote, and the trace is refused, not read around."""
+    records=[]
+    try:
+        with open(path) as f:
+            for n,l in enumerate(f,1):
+                if not l.strip(): continue
+                try:
+                    r=json.loads(l)
+                    if not isinstance(r,dict): raise ValueError('not a JSON object')
+                except ValueError as e: raise Refusal('trace-malformed',line=n,detail=said(e))
+                records.append(r)
+    except (OSError,UnicodeDecodeError) as e: raise Refusal('trace-unreadable',detail=said(e))
+    return records
+
+def main(argv=None):
+    p=argparse.ArgumentParser();p.add_argument('trace');p.add_argument('--start',required=True);p.add_argument('--end',required=True);a=p.parse_args(argv)
+    try: records=load(a.trace); out=report(records,mark(records,a.start),mark(records,a.end),whole=True)
+    except Refusal as e: out=e.why
+    except Exception as e: out={'error':'internal-error','detail':said(e)}  # a record without a field the analysis reads, or a defect here
+    print(json.dumps(out,indent=2)); return 2 if 'error' in out else 0
+if __name__=='__main__':sys.exit(main())

@@ -11,6 +11,10 @@ after the ending comes back empty, or for DRAIN_S, whichever is first, so a
 record the recorder had already sent is kept. A lost recorder is not drained:
 nothing more is read. On every ending, the bytes received after the last
 newline are written as one `parse_error` marked `cut` before `capture_end`.
+
+A capture that cannot begin is refused: one JSON object with an `error` field
+on stdout, exit 2, no trace written and no `capture_end` (issue #24). `error`
+is `port-unavailable`, `trace-exists` or `trace-unwritable`.
 """
 import argparse, json, signal, threading, sys, time
 import serial
@@ -18,9 +22,17 @@ import serial
 OPERATOR=('quit','stdin_closed','interrupted')
 DRAIN_S=1.0  # a recorder that streams samples is never quiet, so this is what ends the drain; a candidate, not measured
 
+def refuse(error,e,**why):  # nothing was captured and nothing written
+    print(json.dumps({'error':error,**why,'detail':'%s: %s'%(type(e).__name__,e)}),flush=True); return 2
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--port',required=True); p.add_argument('--out',required=True); a=p.parse_args()
-    with serial.Serial(a.port,115200,timeout=.2) as s, open(a.out,'x',buffering=1) as f:
+    try: s=serial.Serial(a.port,115200,timeout=.2)
+    except serial.SerialException as e: return refuse('port-unavailable',e,port=a.port)
+    try: f=open(a.out,'x',buffering=1)
+    except OSError as e:
+        s.close(); return refuse('trace-exists' if isinstance(e,FileExistsError) else 'trace-unwritable',e,out=a.out)
+    with s, f:
         stop=threading.Event(); why=[]; w=threading.Lock(); closed=[]
         def end(reason,e=None):  # the first reason given is the one recorded
             why.append((reason,e if e is None else '%s: %s'%(type(e).__name__,e))); stop.set()

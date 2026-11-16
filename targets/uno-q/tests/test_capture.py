@@ -78,6 +78,32 @@ class Capture:
         return code, records, self.seen + [json.loads(l) for l in out.splitlines()], err.decode()
 
 
+class Refused(unittest.TestCase):
+    """A capture that cannot begin, as the operator sees it: one JSON object, exit status 2, no traceback (issue #24)."""
+
+    def refused(self, mode, existing=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = pathlib.Path(tmp) / 'trace.ndjson'
+            if existing is not None:
+                trace.write_bytes(existing)
+            env = dict(os.environ, FAKE_SERIAL_MODE=mode, PYTHONPATH=str(HERE / 'fake_serial'))
+            done = subprocess.run([sys.executable, str(CAPTURE), '--port', 'fake', '--out', str(trace)],
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=DEADLINE_S)
+            self.assertEqual((done.returncode, done.stderr), (2, ''))
+            return json.loads(done.stdout), trace.read_bytes() if trace.exists() else None
+
+    def test_an_existing_trace(self):
+        earlier = b'{"type": "mark", "name": "earlier run", "t_us": 1}\n'
+        why, left = self.refused('ok', existing=earlier)
+        self.assertEqual(why['error'], 'trace-exists')
+        self.assertEqual(left, earlier)
+
+    def test_a_port_that_cannot_be_opened(self):
+        why, left = self.refused('absent')
+        self.assertEqual((why['error'], why['port']), ('port-unavailable', 'fake'))
+        self.assertIsNone(left)
+
+
 class LostRecorder(unittest.TestCase):
     def assert_ended(self, mode, reason, text=None):
         capture = Capture(mode)

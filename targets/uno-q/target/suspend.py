@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Run as root on UNO Q. Does not silently fall back from deep to s2idle."""
+"""Run as root on UNO Q. Does not silently fall back from deep to s2idle.
+
+A refusal is one JSON object with an `error` field on stdout, and no suspend is asked for: exit status 2.
+A suspend that was asked for and that the kernel refused is one too, after the before-record: exit status 1 (issue #24).
+"""
 import argparse, json, os, time
 from pathlib import Path
 P=Path('/sys/power')
 def read(p):
     try: return Path(p).read_text().strip()
     except OSError: return None
+
+def refuse(error,status=2,**why):
+    print(json.dumps({'error':error,**why}),flush=True); raise SystemExit(status)
 
 def snapshot():
     stats={}
@@ -18,16 +25,18 @@ def snapshot():
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument('mode',choices=['deep','s2idle','idle']); p.add_argument('--idle-seconds',type=float,default=20); a=p.parse_args()
-    if os.geteuid()!=0: raise SystemExit('Run via sudo')
+    if os.geteuid()!=0: refuse('not-root',mode=a.mode)
     if a.mode!='idle':
-        modes=(read(P/'mem_sleep') or '').replace('[','').replace(']','').split()
-        if a.mode not in modes or 'mem' not in (read(P/'state') or '').split(): raise SystemExit('Unsupported mode; no fallback')
-        (P/'mem_sleep').write_text(a.mode+'\n')
-        if '['+a.mode+']' not in (read(P/'mem_sleep') or ''): raise SystemExit('Mode selection failed')
+        found=read(P/'mem_sleep'); state=read(P/'state'); modes=(found or '').replace('[','').replace(']','').split()
+        if a.mode not in modes or 'mem' not in (state or '').split(): refuse('mode-not-offered',mode=a.mode,mem_sleep=found,state=state)  # no fallback
+        (P/'mem_sleep').write_text(a.mode+'\n'); found=read(P/'mem_sleep')
+        if '['+a.mode+']' not in (found or ''): refuse('mode-not-selected',mode=a.mode,mem_sleep=found)
     before=snapshot(); print(json.dumps({'phase':'before',**before}),flush=True)
     os.sync()
     if a.mode=='idle': time.sleep(a.idle_seconds)
-    else: (P/'state').write_text('mem\n')
+    else:
+        try: (P/'state').write_text('mem\n')
+        except OSError as e: refuse('suspend-failed',1,mode=a.mode,detail='%s: %s'%(type(e).__name__,e))
     after=snapshot()
     elapsed=(after['boottime_ns']-before['boottime_ns'])-(after['monotonic_ns']-before['monotonic_ns'])
     print(json.dumps({'phase':'after',**after,'estimated_suspended_s':elapsed/1e9,'same_boot':after['boot_id']==before['boot_id']}),flush=True)

@@ -219,6 +219,14 @@ class TrialTest(unittest.TestCase):
         self.assertIsNone(trial.selected('s2idle deep'))
         self.assertIsNone(trial.selected(None))
 
+    def test_a_refusal_from_suspend_is_neither_record(self):
+        # suspend.py's refusal is a JSON object on stdout since issue #24; it must not pass for a before or an after.
+        recs = [{'phase': 'before', 'boot_id': 'a', 'suspend_stats': {'success': '4', 'fail': '0'}},
+                {'error': 'suspend-failed', 'mode': 'deep', 'detail': 'OSError: [Errno 22] Invalid argument'}]
+        checks = trial.judge(recs, 1)['checks']
+        self.assertFalse(checks['after_record'])
+        self.assertFalse(trial.judge([{'error': 'not-root', 'mode': 'deep'}], 2)['pass'])
+
     def test_records_drops_what_is_not_a_json_object(self):
         p = self.root / 's.json'
         p.write_text('{"phase": "before"}\nTraceback (most recent call last):\n[1, 2]\n\n{"phase": "after"}\n')

@@ -1,8 +1,8 @@
 """A stand-in for pyserial, for test_capture.py only. It is not pyserial.
 
 It gives host/capture.py the three names it uses (`Serial`,
-`SerialException`, and `Serial` as a context manager with `read`, `write`
-and `flush`) and fails on request. What the real package raises when a
+`SerialException`, and `Serial` as a context manager with `read`, `write`,
+`flush` and `close`) and fails on request. What the real package raises when a
 Pico's USB connection drops is not established by this file.
 
 FAKE_SERIAL_MODE selects the behaviour:
@@ -13,6 +13,7 @@ FAKE_SERIAL_MODE selects the behaviour:
   crash      one `start` record, then every read raises RuntimeError: the
              reader thread dying for a reason that is not a serial one.
   writefail  as `ok`, but every write raises SerialException.
+  absent     the port cannot be opened: `Serial(...)` raises SerialException.
   partial    as `ok`, but the `mark` is followed by the first part of a
              sample with no newline, and nothing more: the line an
              operator's ending cuts (issue #39).
@@ -30,6 +31,8 @@ class SerialException(OSError):
 class Serial:
     def __init__(self, port, baudrate, timeout=None):
         self.mode = os.environ['FAKE_SERIAL_MODE']
+        if self.mode == 'absent':
+            raise SerialException('fake: could not open port %s' % port)
         self.timeout = timeout
         self.lock = threading.Lock()
         self.pending = [self._line(type='start', t_us=0)]
@@ -44,6 +47,9 @@ class Serial:
 
     def __exit__(self, *exc):
         return False
+
+    def close(self):
+        pass
 
     def read(self, size):
         with self.lock:

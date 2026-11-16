@@ -62,6 +62,7 @@ class FakePort:
         self.chunks = list(chunks)
         self.read_fails = read_fails
         self.opened_with = None
+        self.closed = False
         self.drained = threading.Event()
 
     def __call__(self, *args, **kwargs):  # stands in for serial.Serial(...)
@@ -72,7 +73,11 @@ class FakePort:
         return self
 
     def __exit__(self, *exc):
+        self.close()
         return False
+
+    def close(self):
+        self.closed = True
 
     def read(self, size):
         if self.chunks:
@@ -397,30 +402,62 @@ class LostMidLine(CaptureCase):
         self.assertEqual(set(trace[1]['raw']), {'x'})
 
 
-class ExistingTrace(CaptureCase):
+class Refused(CaptureCase):
+    """A capture that cannot begin: one JSON object on stdout, exit status 2, no trace written (issue #24)."""
+
+    def refused(self, port, out=None):
+        """Run capture.main() to its refusal. Returns the one JSON object it printed; a refusal that raises fails here."""
+        printed = io.StringIO()
+        with mock.patch.object(fake_serial, 'Serial', port, create=True), \
+                mock.patch.object(sys, 'argv', ['capture.py', '--port', 'fake', '--out', str(out or self.out)]), \
+                mock.patch.object(sys, 'stdin', io.StringIO('')), \
+                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+            status = capture.main()
+        self.assertEqual(status, 2)
+        return json.loads(printed.getvalue())  # exactly one object: no record and no capture_end
+
     def test_an_existing_trace_is_not_overwritten(self):
         self.out.write_text('{"type": "mark", "name": "earlier run", "t_us": 1}\n')
         before = self.out.read_bytes()
         port = FakePort([record(type='mark', name='a', t_us=5)])
-        with mock.patch.object(fake_serial, 'Serial', port, create=True), \
-                mock.patch.object(sys, 'argv', ['capture.py', '--port', 'fake', '--out', str(self.out)]), \
-                mock.patch.object(sys, 'stdin', io.StringIO('')), \
-                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(FileExistsError):
-                capture.main()
+        why = self.refused(port)
+        self.assertEqual((why['error'], why['out']), ('trace-exists', str(self.out)))
+        self.assertIn('FileExistsError', why['detail'])
         self.assertEqual(self.out.read_bytes(), before)
-        # Refused before anything was taken from the port.
+        # Refused before anything was taken from the port, and the port is not left open.
         self.assertEqual(len(port.chunks), 1)
+        self.assertTrue(port.closed)
 
     def test_an_empty_existing_file_is_not_overwritten_either(self):
         self.out.touch()
-        with mock.patch.object(fake_serial, 'Serial', FakePort([]), create=True), \
-                mock.patch.object(sys, 'argv', ['capture.py', '--port', 'fake', '--out', str(self.out)]), \
-                mock.patch.object(sys, 'stdin', io.StringIO('')), \
-                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(FileExistsError):
-                capture.main()
+        self.assertEqual(self.refused(FakePort([]))['error'], 'trace-exists')
         self.assertEqual(self.out.read_bytes(), b'')
+
+    def test_a_trace_that_cannot_be_created_is_refused(self):
+        out = self.out.parent / 'no such directory' / 'trace.ndjson'
+        port = FakePort([record(type='mark', name='a', t_us=5)])
+        why = self.refused(port, out)
+        self.assertEqual((why['error'], why['out']), ('trace-unwritable', str(out)))
+        self.assertIn('FileNotFoundError', why['detail'])
+        self.assertFalse(out.parent.exists())
+        self.assertEqual(len(port.chunks), 1)
+        self.assertTrue(port.closed)
+
+    def test_a_port_that_cannot_be_opened_is_refused_and_no_trace_is_created(self):
+        def unavailable(*args, **kwargs):
+            raise SerialException('fake: could not open port')
+        why = self.refused(unavailable)
+        self.assertEqual(why, dict(error='port-unavailable', port='fake',
+                                   detail='SerialException: fake: could not open port'))
+        self.assertFalse(self.out.exists())
+
+    def test_a_port_that_fails_to_open_for_another_reason_is_not_called_unavailable(self):
+        # Only what the serial module calls a serial failure is a refusal by this name.
+        def broken(*args, **kwargs):
+            raise RuntimeError('fake: a bug')
+        with self.assertRaises(RuntimeError):
+            self.refused(broken)
+        self.assertFalse(self.out.exists())
 
 
 if __name__ == '__main__':

@@ -1001,3 +1001,84 @@ it, `DRAIN_S` plus a second after the ending, writes nothing after
 closed mid-line by hand (`docs/VALIDATION.md`). What a pulled Pico 2 makes
 pyserial raise, and whether a read that fails has already handed over the
 bytes that arrived before it, are not established. No Pico has been attached.
+
+## D34 — a refusal is one JSON object with an `error` field, and exit status 2 (2026-11-16)
+
+Issue #24. Three scripts under `targets/uno-q/` refused by raising.
+`host/analyze.py` raised `ValueError` for a mark that was missing or repeated
+and for a window that was not positive or held fewer than two samples.
+`host/capture.py` raised `FileExistsError` for an existing trace. Both ended
+in a traceback on stderr with exit status 1. `target/suspend.py` raised
+`SystemExit` with a sentence: no traceback, but prose. The inherited
+constraint is that a failure is structured, and `SPEC.md` says the
+analyzer's verdict is JSON and not prose.
+
+**Decided.** A refusal is one JSON object on stdout with an `error` field
+that names the rule in lower-case words joined by hyphens, and the fields
+that show what broke it. The exit status is 2. All three scripts follow it,
+`suspend.py` included (REQ-022; the names are in the contract in `SPEC.md`).
+
+**Why `error` and status 2.** It is what `tools/smoke.py` does with
+`profile-not-found`, the precedent the issue names (D26). `target/snapshot.py`
+exits 2 on a refusal too, though it names the rule in a `refused` field of a
+result object that every run prints (D30). These three scripts print something
+of another shape when they succeed, a verdict or records, so the refusal is an
+object of its own, and no verdict and no record has an `error` field. A caller
+tells the two apart by that field or by the status.
+
+**Why stdout.** The verdict goes there, and a caller that reads one stream and
+parses one object gets the refusal by the same path. Nothing is written to
+stderr for a refusal.
+
+**The analyzer's status 0 says a verdict was printed, not that it is valid.**
+`valid_energy` false is a verdict. That is unchanged.
+
+**The analyzer refuses more than the issue lists.** A trace that cannot be
+opened or decoded is `trace-unreadable`. A line that is not a JSON object is
+`trace-malformed`, with its line number: the comment on the issue from #22, a
+trace cut in the middle of a line, is this case. It is refused and the cut
+line is not dropped. `capture.py` writes every line whole or not at all as far
+as it can tell, so a line that does not parse was not written by it, or was
+cut by something outside it, and the analyzer does not decide which records of
+such a file to believe. An operator who has looked can remove the line and
+say so. Anything else that goes wrong, such as a sample with no `p`, is
+`internal-error` with the exception's type and message. That name does not
+tell a bad record from a defect in the analyzer; the detail does, to a reader.
+
+**The recorder refuses before a capture begins, and only then.** An existing
+trace is `trace-exists`; a trace that cannot be created for another reason is
+`trace-unwritable`; a port the serial module will not open is
+`port-unavailable`. All three were tracebacks from the same line. A refused
+capture writes no trace and prints no `capture_end`: REQ-016 is about a
+capture, and none began. The port is still opened before the trace is
+created, as in the import, so a port that cannot be opened leaves no empty
+file behind to refuse the next attempt. The cost is that an existing trace is
+found only after the port has been opened and closed again. What opening and
+closing the port does to a Pico 2 is not known.
+
+**`suspend.py`: status 2 where it was 1.** `not-root`, `mode-not-offered` and
+`mode-not-selected` replace the three sentences, and carry what was read from
+`mem_sleep` and `state`. `target/trial.py` tests the status against zero and
+picks the before and after records by `phase`, so it reads a refusal as it
+read the old one: a failed trial. The refusal is now in the trial's
+`suspend.json`, not its `suspend.err`.
+
+**A suspend the kernel refuses is reported, with status 1.** On the board the
+write of `mem` to `/sys/power/state` failed with errno 22 for `deep`, four
+times of four (#28), and the script ended in a traceback after its
+before-record. It now prints `suspend-failed` with the errno. This is not a
+refusal by the script: the suspend was asked for. So the status stays 1, as
+the traceback gave and as the trial records of 2026-11-16 show, and no
+after-record is printed, so `trial.py`'s `after_record` check reads as it did.
+
+**Not decided here.** A wrong command line is still argparse's: usage on
+stderr, status 2, nothing on stdout. A write to `mem_sleep` that raises, and
+`trial.py`'s own `FileExistsError` for an existing output directory, are
+still tracebacks. `capture.py` after a capture has begun is D27's.
+
+**Evidence and its limit.** Fakes and synthetic records in CI, and pyserial
+3.5 on a pseudo-terminal by hand for the recorder's three refusals
+(`docs/VALIDATION.md`). No Pico and no board was attached. `suspend.py` as
+changed has not run on the UNO Q: that the kernel's refusal of `deep` reaches
+it as an `OSError` from that write is read from the trial records, not
+re-measured.

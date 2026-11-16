@@ -15,7 +15,9 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -66,13 +68,14 @@ class FakeKernel:
 
     def __init__(self, root, mem_sleep='s2idle [deep]', state='freeze mem', suspended_ns=12_500_000_000,
                  honours_selection=True, boot_id='11111111-2222-3333-4444-555555555555',
-                 boot_id_after=None):
+                 boot_id_after=None, state_write_fails=None):
         self.root = pathlib.Path(root)
         self.clock = FakeClock()
         self.suspended_ns = suspended_ns
         self.honours_selection = honours_selection
         self.boot_id = boot_id
         self.boot_id_after = boot_id_after
+        self.state_write_fails = state_write_fails
         self.log = []
         stats = self.root / 'suspend_stats'
         stats.mkdir()
@@ -96,6 +99,10 @@ class FakeKernel:
             if self.honours_selection and value in offered:
                 (self.root / 'mem_sleep').write_text(
                     ' '.join('[%s]' % m if m == value else m for m in offered) + '\n')
+        elif name == 'state' and value == 'mem' and self.state_write_fails:
+            fail = self.root / 'suspend_stats' / 'fail'
+            fail.write_text('%d\n' % (int(fail.read_text()) + 1))
+            raise self.state_write_fails
         elif name == 'state' and value == 'mem':
             self.clock.run(self.AWAKE_NS)
             self.clock.suspend(self.suspended_ns)
@@ -146,12 +153,13 @@ class SuspendCase(unittest.TestCase):
                 self.printed = [json.loads(line) for line in out.getvalue().splitlines()]
         return self.printed
 
-    def assert_refused(self, kernel, mode, message, euid=0):
+    def assert_refused(self, kernel, mode, error, euid=0, **why):
+        """The refusal is the one JSON object printed, and the exit status is 2 (issue #24)."""
         with self.assertRaises(SystemExit) as raised:
             self.run_script(kernel, mode, euid=euid)
-        self.assertEqual(raised.exception.code, message)
-        # Refused before anything was reported, and without asking for a suspend.
-        self.assertEqual(self.printed, [])
+        self.assertEqual(raised.exception.code, 2)
+        # Refused before any record was reported, and without asking for a suspend.
+        self.assertEqual(self.printed, [dict(error=error, mode=mode, **why)])
         self.assertNotIn(('state', 'mem\n'), kernel.log)
         self.assertNotIn('sync', kernel.log)
 
@@ -194,40 +202,40 @@ class Refusals(SuspendCase):
 
     def test_state_not_offered(self):
         k = self.kernel(mem_sleep='[s2idle]')
-        self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
+        self.assert_refused(k, 'deep', 'mode-not-offered', mem_sleep='[s2idle]', state='freeze mem')
         self.assertEqual(k.log, [])
         self.assertEqual(k.selected(), '[s2idle]')
 
     def test_state_not_offered_among_others(self):
         k = self.kernel(mem_sleep='[s2idle] shallow')
-        self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
+        self.assert_refused(k, 'deep', 'mode-not-offered', mem_sleep='[s2idle] shallow', state='freeze mem')
         self.assertEqual(k.log, [])
 
     def test_a_name_that_only_contains_the_request_is_not_an_offer(self):
         k = self.kernel(mem_sleep='[s2idle] deeper')
-        self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
+        self.assert_refused(k, 'deep', 'mode-not-offered', mem_sleep='[s2idle] deeper', state='freeze mem')
         self.assertEqual(k.log, [])
 
     def test_no_mem_sleep_file(self):
         k = self.kernel(mem_sleep=None)
-        self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
-        self.assert_refused(k, 's2idle', 'Unsupported mode; no fallback')
+        self.assert_refused(k, 'deep', 'mode-not-offered', mem_sleep=None, state='freeze mem')
+        self.assert_refused(k, 's2idle', 'mode-not-offered', mem_sleep=None, state='freeze mem')
         self.assertEqual(k.log, [])
 
     def test_empty_mem_sleep_file(self):
         k = self.kernel(mem_sleep='')
-        self.assert_refused(k, 's2idle', 'Unsupported mode; no fallback')
+        self.assert_refused(k, 's2idle', 'mode-not-offered', mem_sleep='', state='freeze mem')
         self.assertEqual(k.log, [])
 
     def test_kernel_does_not_offer_mem_in_state(self):
         for state in ('freeze', 'freeze disk', '', None):
             k = self.kernel(mem_sleep='s2idle [deep]', state=state)
-            self.assert_refused(k, 'deep', 'Unsupported mode; no fallback')
+            self.assert_refused(k, 'deep', 'mode-not-offered', mem_sleep='s2idle [deep]', state=state)
             self.assertEqual(k.log, [], state)
 
     def test_selection_that_does_not_take_is_refused(self):
         k = self.kernel(mem_sleep='[s2idle] deep', honours_selection=False)
-        self.assert_refused(k, 'deep', 'Mode selection failed')
+        self.assert_refused(k, 'deep', 'mode-not-selected', mem_sleep='[s2idle] deep')
         # It asked for deep, the kernel kept s2idle, and it did not suspend in s2idle instead.
         self.assertEqual(k.log, [('mem_sleep', 'deep\n')])
         self.assertEqual(k.selected(), '[s2idle] deep')
@@ -235,8 +243,27 @@ class Refusals(SuspendCase):
     def test_not_root(self):
         k = self.kernel()
         for mode in ('deep', 's2idle', 'idle'):
-            self.assert_refused(k, mode, 'Run via sudo', euid=1000)
+            self.assert_refused(k, mode, 'not-root', euid=1000)
         self.assertEqual(k.log, [])
+
+    def test_a_suspend_the_kernel_refuses_is_reported_and_not_a_traceback(self):
+        # What the board did for `deep` on 2026-11-16 (#28): the write to `state` failed with errno 22.
+        k = self.kernel(state_write_fails=OSError(22, 'Invalid argument'))
+        with self.assertRaises(SystemExit) as raised:
+            self.run_script(k, 'deep')
+        # Exit status 1, as the uncaught OSError gave: a suspend was asked for and did not happen.
+        self.assertEqual(raised.exception.code, 1)
+        before, failed = self.printed  # and no after-record
+        self.assertEqual(before['phase'], 'before')
+        self.assertEqual(failed, dict(error='suspend-failed', mode='deep', detail='OSError: [Errno 22] Invalid argument'))
+        self.assertEqual(k.log[-1], ('state', 'mem\n'))
+
+    def test_the_script_run_as_the_operator_runs_it_refuses_without_a_traceback(self):
+        if not hasattr(os, 'geteuid') or os.geteuid() == 0:
+            self.skipTest('needs a user that is not root')
+        done = subprocess.run([sys.executable, str(SUSPEND), 'idle'], capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (2, ''))
+        self.assertEqual(json.loads(done.stdout), dict(error='not-root', mode='idle'))
 
     def test_unknown_mode_is_rejected_by_the_parser(self):
         k = self.kernel()

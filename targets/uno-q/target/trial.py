@@ -11,27 +11,62 @@ USB device port does not return after a resume, so a trial driven over adb
 loses its control path, and suspend.py's record, printed to stdout, is lost
 with it. Everything here is written under --out and synced as it happens.
 
-The verdict is about the Linux side only. It says nothing about power, the
-wake pin or the microcontroller; those need the fixture.
+The verdict is about the Linux side only, unless one of the options below is
+given. It says nothing about power or the wake pin; those need the fixture.
+
+Options for the microcontroller (issues #55, #57), each off by default:
+
+    --probe debug     read the sketch's probe block through the debug port
+    --probe rpc       read it over the Bridge (the Bridge variant of the sketch)
+    --arm-ms N        arm the Bridge sketch's countdown over RPC before the suspend;
+                      the RTC alarm is the backstop (needs --probe rpc)
+    --expect-no-wake  the control: Linux must sleep until the backstop
+    --uart-wakeup V   set the router UART's power/wakeup for the trial, and put
+                      back the value found
+
+A probe that was asked for and cannot be read before the suspend stops the
+trial before the kernel is asked for anything: the verdict fails and names
+it. There is no fallback to a trial without it (the rule of REQ-012). The
+sketch keeps no reset counter, so a reset of the microcontroller is inferred
+only from its clock going backwards or advancing less than Linux's (D39).
 """
 import argparse
 import json
+import math
 import os
+import shlex
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-SUSPEND = Path(__file__).resolve().parent / 'suspend.py'
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import bridge_rpc  # noqa: E402  (beside this file on the board, not an installed module)
+import mcuprobe  # noqa: E402
+
+SUSPEND = HERE / 'suspend.py'
 OBSERVE_STEP_S = 5
+ROUTER = 'arduino-router'
+RESET_DETECTION = ('no reset counter: the sketch is loaded into memory the core allocates at each start, so a '
+                   'reset of the microcontroller is inferred only from its clock going backwards '
+                   '(*_clock_not_backwards) or advancing less than Linux\'s (*_clock_advanced)')
+
+
+class StopBeforeSuspend(Exception):
+    """Something the trial was asked for could not be had; nothing has been asked of the kernel."""
 
 
 class Target:
     """Everything the trial touches, so tests can stand in a fake tree."""
 
-    def __init__(self, sys_root='/sys', proc_root='/proc'):
+    def __init__(self, sys_root='/sys', proc_root='/proc', router_sock=bridge_rpc.SOCK,
+                 openocd=mcuprobe.OPENOCD):
         self.sys = Path(sys_root)
         self.proc = Path(proc_root)
+        self.router_sock = router_sock
+        self.openocd = openocd
 
     def read(self, path):
         try:
@@ -57,6 +92,33 @@ class Target:
 
     def sync(self):
         os.sync()
+
+    def boottime_ns(self):
+        return bridge_rpc.boottime_ns()
+
+    def rpc_state(self):
+        return bridge_rpc.state(self.router_sock, clock=self.boottime_ns)
+
+    def rpc_arm(self, delay_ms):
+        return bridge_rpc.arm(delay_ms, self.router_sock)
+
+    def debug_probe(self):
+        return mcuprobe.DebugProbe(self.openocd, clock=self.boottime_ns)
+
+    def router_ttys(self):
+        """The tty devices the router process holds open, by name: {'ttyHS1'} on the image of 2026-11-16."""
+        ttys = set()
+        for comm in self.proc.glob('[0-9]*/comm'):
+            if self.read(comm) != ROUTER:
+                continue
+            for fd in (comm.parent / 'fd').glob('*'):
+                try:
+                    dev = os.readlink(fd)
+                except OSError:
+                    continue
+                if dev.startswith('/dev/tty'):
+                    ttys.add(dev[len('/dev/'):])
+        return ttys
 
 
 def selected(mem_sleep):
@@ -131,6 +193,141 @@ def judge(recs, exit_status, error=None, restored=True):
             'estimated_suspended_s': after.get('estimated_suspended_s') if after else None}
 
 
+def mcu_requested(args):
+    return bool(args.probe or args.arm_ms is not None or args.expect_no_wake or args.uart_wakeup)
+
+
+def clock_checks(before, after, tolerance_ms):
+    """(not backwards, advanced within tolerance, the figures) for one source's two readings.
+
+    Each reading carries Linux's CLOCK_BOOTTIME just before and just after it, and the
+    tick word as read first and last; the midpoints of each pair are compared.
+    """
+    if not (before and after and before.get('ok') and after.get('ok')):
+        return False, False, None
+
+    def mid(pair):
+        return (pair[0] + pair[1]) / 2
+
+    linux_ms = (mid(after['boottime_ns']) - mid(before['boottime_ns'])) / 1e6
+    mcu_ms = mid(after['millis']) - mid(before['millis'])
+    diff = mcu_ms - linux_ms
+    figures = {'linux_elapsed_ms': round(linux_ms, 1), 'mcu_elapsed_ms': round(mcu_ms, 1),
+               'difference_ms': round(diff, 1), 'tolerance_ms': tolerance_ms}
+    return after['millis'][0] >= before['millis'][1], abs(diff) <= tolerance_ms, figures
+
+
+def judge_mcu(args, mcu, suspended_s):
+    """The checks the microcontroller and UART options add, each named, and what they were judged on.
+
+    Every check is false unless what it needs was read: an option that was asked for and
+    could not be carried out fails its check, and nothing falls back to a trial without it.
+    """
+    checks, report = {}, {}
+    if args.probe:
+        report['reset_detection'] = RESET_DETECTION
+        report['probes'] = {}
+    for src in args.probe:
+        before, after = mcu['probes'][src].get('before'), mcu['probes'][src].get('after')
+        not_backwards, advanced, figures = clock_checks(before, after, args.clock_tolerance_ms)
+        checks[src + '_probe_before'] = bool(before and before.get('ok'))
+        checks[src + '_probe_after'] = bool(after and after.get('ok'))
+        checks[src + '_clock_not_backwards'] = not_backwards
+        checks[src + '_clock_advanced'] = advanced
+        report['probes'][src] = {'before': before, 'after': after, 'clock': figures}
+    timed = isinstance(suspended_s, (int, float)) and not isinstance(suspended_s, bool)
+    backstop = args.alarm_s - args.wake_margin_s
+    if args.arm_ms is not None:
+        arm = mcu['arm']
+        before, after = mcu['probes']['rpc'].get('before'), mcu['probes']['rpc'].get('after')
+        checks['mcu_armed'] = bool(arm and arm['armed'])
+        checks['mcu_fired_once'] = bool(before and after and before.get('ok') and after.get('ok')
+                                        and after['fired'] == before['fired'] + 1)
+        report['arm'] = arm
+    if args.expect_no_wake:
+        checks['slept_to_backstop'] = timed and suspended_s >= backstop
+    elif args.arm_ms is not None:
+        checks['woke_before_backstop'] = timed and suspended_s <= backstop
+    if args.arm_ms is not None or args.expect_no_wake:
+        report['backstop'] = {'alarm_s': args.alarm_s, 'margin_s': args.wake_margin_s, 'limit_s': backstop}
+    if args.uart_wakeup:
+        u = mcu['uart']
+        checks['uart_wakeup_set'] = bool(u and u['read_back'] == args.uart_wakeup)
+        checks['uart_wakeup_restored'] = u is None or u['end'] == u['found']  # None: never reached, never changed
+        report['uart_wakeup'] = u
+    return checks, report
+
+
+def read_probe(src, target, mcu):
+    if src == 'rpc':
+        return target.rpc_state()
+    return target.debug_probe().read(mcu['debug_addr'])
+
+
+def before_suspend(args, target, mcu, log):
+    """Probes, the UART's wakeup attribute and the arm, in that order. Raises StopBeforeSuspend."""
+    for src in args.probe:
+        if src == 'debug' and mcu['debug_addr'] is None:
+            try:
+                mcu['debug_addr'] = target.debug_probe().locate()
+            except mcuprobe.ProbeFailure as e:
+                reading = {'source': 'debug', 'ok': False, 'failure': e.failure, 'detail': e.detail}
+                mcu['probes'][src]['before'] = reading
+                log('probe', phase='before', **reading)
+                raise StopBeforeSuspend('debug probe not located: %s: %s' % (e.failure, e.detail))
+            log('probe_located', addr='0x%08x' % mcu['debug_addr'])
+        reading = read_probe(src, target, mcu)
+        mcu['probes'][src]['before'] = reading
+        log('probe', phase='before', **reading)
+        if not reading['ok']:
+            raise StopBeforeSuspend('%s probe before the suspend: %s: %s'
+                                    % (src, reading['failure'], reading['detail']))
+    if args.uart_wakeup:
+        set_uart_wakeup(args, target, mcu, log)
+    if args.arm_ms is not None:
+        arm = target.rpc_arm(args.arm_ms)
+        mcu['arm'] = arm
+        log('arm', **arm)
+        if not arm['armed']:
+            raise StopBeforeSuspend('the microcontroller was not armed: %s: %s'
+                                    % (arm['meaning'] or arm['failure'], arm['detail']))
+
+
+def set_uart_wakeup(args, target, mcu, log):
+    u = {'tty': None, 'path': args.uart_wakeup_path, 'found': None, 'requested': args.uart_wakeup,
+         'read_back': None, 'end': None}
+    mcu['uart'] = u
+    if u['path'] is None:
+        ttys = target.router_ttys()
+        if len(ttys) != 1:
+            log('uart_wakeup', **u)
+            raise StopBeforeSuspend('the router\'s tty: %s' % (', '.join(sorted(ttys)) + ': more than one' if ttys
+                                                               else 'no %s process holding a tty' % ROUTER))
+        u['tty'] = ttys.pop()
+        u['path'] = str(target.sys / 'class' / 'tty' / u['tty'] / 'power' / 'wakeup')
+    u['found'] = target.read(u['path'])
+    if u['found'] is None:
+        log('uart_wakeup', **u)
+        raise StopBeforeSuspend('%s cannot be read' % u['path'])
+    target.write(u['path'], args.uart_wakeup + '\n')
+    u['read_back'] = target.read(u['path'])
+    log('uart_wakeup', **u)
+    if u['read_back'] != args.uart_wakeup:
+        raise StopBeforeSuspend('%s reads %r after writing %r' % (u['path'], u['read_back'], args.uart_wakeup))
+
+
+def restore_uart_wakeup(target, mcu, log):
+    u = mcu['uart']
+    if not u or u['found'] is None:
+        return
+    if target.read(u['path']) != u['found']:
+        try:
+            target.write(u['path'], u['found'] + '\n')
+        except OSError as e:
+            log('uart_wakeup_restore_failed', detail='%s: %s' % (type(e).__name__, e))
+    u['end'] = target.read(u['path'])
+
+
 def run(args, target):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=False)  # refuse to overwrite a trial, as capture.py refuses a trace
@@ -146,10 +343,19 @@ def run(args, target):
     power = target.sys / 'power'
     alarm = target.sys / 'class' / 'rtc' / 'rtc0' / 'wakealarm'
     original = selected(target.read(power / 'mem_sleep'))
-    log('start', mode=args.mode, alarm_s=args.alarm_s, mem_sleep=target.read(power / 'mem_sleep'),
-        usb_state=usb_state(target))
-    exit_status = error = None
+    extras = mcu_requested(args)
+    mcu = {'probes': {src: {} for src in args.probe}, 'debug_addr': args.probe_addr, 'arm': None, 'uart': None}
+    start = dict(mode=args.mode, alarm_s=args.alarm_s, mem_sleep=target.read(power / 'mem_sleep'),
+                 usb_state=usb_state(target))
+    if extras:
+        start['options'] = {k: getattr(args, k) for k in ('probe', 'probe_addr', 'clock_tolerance_ms', 'arm_ms',
+                                                         'expect_no_wake', 'wake_margin_s', 'uart_wakeup',
+                                                         'uart_wakeup_path')}
+    log('start', **start)
+    exit_status = error = stopped = None
     try:
+        if extras:
+            before_suspend(args, target, mcu, log)
         target.write(alarm, '0\n')
         target.write(alarm, '+%d\n' % args.alarm_s)
         log('alarm_armed', wakealarm=target.read(alarm))
@@ -163,6 +369,13 @@ def run(args, target):
             target.sleep(step)
             waited += step
             log('observe', after_s=waited, usb_state=usb_state(target))
+        for src in args.probe:  # after the observation, as on 2026-11-16, so the links have had time to return
+            reading = read_probe(src, target, mcu)
+            mcu['probes'][src]['after'] = reading
+            log('probe', phase='after', **reading)
+    except StopBeforeSuspend as e:  # not the wrapper's failure: the trial could not be what was asked
+        stopped = str(e)
+        log('stopped_before_suspend', detail=stopped)
     except Exception as e:  # anything the wrapper itself trips on still ends in a verdict
         error = '%s: %s' % (type(e).__name__, e)
         log('error', error=error)
@@ -173,9 +386,15 @@ def run(args, target):
                 target.write(power / 'mem_sleep', original + '\n')
             except OSError as e:
                 log('restore_failed', error=str(e))
+        restore_uart_wakeup(target, mcu, log)
     usb_end = usb_state(target)
     restored = original is None or selected(target.read(power / 'mem_sleep')) == original
     verdict = judge(records(out / 'suspend.json'), exit_status, error, restored)
+    if extras:
+        checks, report = judge_mcu(args, mcu, verdict['estimated_suspended_s'])
+        verdict['checks'].update(checks)
+        verdict['pass'] = all(verdict['checks'].values())
+        verdict.update(stopped_before_suspend=stopped, mcu=report)
     verdict = log('verdict', mode=args.mode, usb_state_end=usb_end,
                   mem_sleep_end=target.read(power / 'mem_sleep'), **verdict)
     print(json.dumps(verdict), flush=True)
@@ -183,6 +402,10 @@ def run(args, target):
         log('reboot', reason='usb_state_end is %r, not configured' % (usb_end,))
         target.reboot()
     return 0 if verdict['pass'] else 1
+
+
+def _address(text):
+    return int(text, 0)
 
 
 def parse(argv):
@@ -193,9 +416,51 @@ def parse(argv):
     p.add_argument('--observe-s', type=int, default=30, help='watch the USB controller this long afterwards')
     p.add_argument('--reboot-if-usb-lost', action='store_true',
                    help='reboot when the USB device controller is not configured at the end')
+    m = p.add_argument_group('the microcontroller (each off by default)')
+    m.add_argument('--probe', action='append', choices=['debug', 'rpc'],
+                   help='read the sketch\'s clock before and after the suspend this way; may be given twice')
+    m.add_argument('--probe-addr', type=_address,
+                   help='the debug probe block\'s address from a locate in this boot of the microcontroller; '
+                        'without it the trial scans SRAM first, about a minute')
+    m.add_argument('--clock-tolerance-ms', type=float, default=500,
+                   help='how far the microcontroller\'s elapsed time may differ from Linux\'s (default 500)')
+    m.add_argument('--arm-ms', type=int,
+                   help='arm the Bridge sketch\'s countdown over RPC this long before its wake; needs --probe rpc')
+    m.add_argument('--expect-no-wake', action='store_true',
+                   help='the control: Linux must sleep until the RTC alarm, less the margin')
+    m.add_argument('--wake-margin-s', type=float, default=5,
+                   help='a wake counts as before the RTC alarm when it is this much earlier (default 5)')
+    m.add_argument('--uart-wakeup', choices=['enabled', 'disabled'],
+                   help='set the router UART\'s power/wakeup for the trial and put back the value found')
+    m.add_argument('--uart-wakeup-path',
+                   help='that attribute\'s path; by default found from the tty the %s process holds' % ROUTER)
+    m.add_argument('--router-sock', default=bridge_rpc.SOCK, help='default %s' % bridge_rpc.SOCK)
+    m.add_argument('--openocd', default=mcuprobe.OPENOCD, help='OpenOCD command line (default: the board\'s)')
     a = p.parse_args(argv)
+    a.probe = list(dict.fromkeys(a.probe or []))
     if a.alarm_s < 5:
         p.error('--alarm-s below 5 can fire before the suspend is entered')
+    if a.probe_addr is not None and 'debug' not in a.probe:
+        p.error('--probe-addr needs --probe debug')
+    if not (math.isfinite(a.clock_tolerance_ms) and a.clock_tolerance_ms > 0):
+        p.error('--clock-tolerance-ms must be a number above 0')
+    if not (math.isfinite(a.wake_margin_s) and 0 < a.wake_margin_s < a.alarm_s):
+        p.error('--wake-margin-s must be above 0 and below --alarm-s')
+    if a.arm_ms is not None:
+        if 'rpc' not in a.probe:
+            p.error('--arm-ms needs --probe rpc: whether the countdown fired is read over RPC')
+        if not bridge_rpc.ARM_MIN_MS <= a.arm_ms <= bridge_rpc.ARM_MAX_MS:
+            p.error('--arm-ms must be from %d to %d, as the sketch accepts' % (bridge_rpc.ARM_MIN_MS,
+                                                                                bridge_rpc.ARM_MAX_MS))
+        if a.arm_ms / 1000 >= a.alarm_s - a.wake_margin_s:
+            p.error('--arm-ms must fall before --alarm-s less --wake-margin-s, or a wake cannot be told '
+                    'from the backstop')
+    if a.uart_wakeup_path and not a.uart_wakeup:
+        p.error('--uart-wakeup-path needs --uart-wakeup')
+    try:
+        shlex.split(a.openocd)
+    except ValueError as e:
+        p.error('--openocd: %s' % e)
     return a
 
 
@@ -203,7 +468,7 @@ def main(argv=None):
     args = parse(argv)
     if os.geteuid() != 0:
         raise SystemExit('Run via sudo')
-    return run(args, Target())
+    return run(args, Target(router_sock=args.router_sock, openocd=args.openocd))
 
 
 if __name__ == '__main__':

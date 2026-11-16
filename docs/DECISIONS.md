@@ -1301,3 +1301,94 @@ macOS (`docs/VALIDATION.md`). **The fake only**: the changed script has not
 run on the board, and that a refused `deep` then shows one entry and `fail`
 rising by 1 is a candidate until a trial shows it. The single shell write
 that showed one entry is a report on #28 with no record in this repository.
+
+## D39 — the microcontroller's clock, an arm over the Bridge and the UART wakeup become trial options (2026-11-16)
+
+Issues #55 and #57. On 2026-11-16 two scratch experiments answered the lab's
+first question for s2idle with no fixture: the STM32's clock, read through the
+debug port and over the Bridge, advanced through every suspend; and with the
+router UART's `power/wakeup` enabled, the STM32 woke Linux over the Bridge
+with no wiring (`docs/VALIDATION.md`). Both were shell scripts around
+`trial.py`. This makes them part of the lab's tools.
+
+**Decided by the operator, not reopened here.** The independent sketch,
+`firmware/uno_q_wake`, gains only the probe block and stays free of the
+Bridge. The Bridge variant is a separate sketch beside it,
+`firmware/uno_q_wake_bridge`, with the same block layout and the calls. Both
+the debug-port probe and the probe over RPC are supported; a trial may use
+either, both or neither.
+
+**Decided, the block.** Six words: the magic `0xEE1C0DE5`, a layout word
+`0x5EED0003`, the variant (1 or 2), `millis()` at the last loop pass, the loop
+counter, and wake pulses started (SPEC REQ-026). The scratch block's
+complement word is dropped: it was read milliseconds after the tick word and
+read `torn` every time. In its place the reader reads the tick word first and
+last; a reading is good when the second is not below the first and less than
+a second past it. A scan can find more than one copy of the block, so a
+candidate counts only if its tick moves between two reads, and two live
+copies are refused rather than chosen between.
+
+**Decided, no reset counter.** The issue asks for one that survives a reset.
+None is honest for this core with what is known: the sketch is a loadable
+extension (`CONFIG_LLEXT` in the core's configuration for the UNO Q, with a
+heap of its own), placed in memory the loader allocates at each start, so a
+`.noinit` word in it has no address that outlives a reset and nothing is known
+to keep the loader from clearing it. A backup register of the RTC domain would
+survive, but the domain belongs to the Zephyr core, and writing it from a
+sketch is a change to the board whose effect on the core is unknown. That is
+by reading, not tested. So a reset is inferred only from the clock: it goes
+backwards, or it advances less than Linux's boot-time by more than the
+tolerance. Every verdict that reads the block says that in `reset_detection`.
+A reset during a suspend that started less than the tolerance after the
+microcontroller's own start would not be seen.
+
+**Decided, the calls answer in the loop thread.** `eel_state` and `eel_arm`
+are registered with `Bridge.provide_safe`, which the library serves from the
+loop thread between passes (`__loopHook`, read in `Arduino_RouterBridge`
+0.4.4's `bridge.h`). `eel_state` is therefore one snapshot of the block and
+needs no bracketing, and an arm cannot race the loop. The scratch sketch's
+calls ran in the Bridge's own thread and set flags the loop read later, which
+is how a second `eel_arm` was accepted and fired after the first. Now an arm
+while a countdown is counting or firing returns 0 and is not queued.
+
+**Decided, a trial that asked and could not have it fails.** The probes are
+read before the UART attribute is set, the arm is made after both, and the
+RTC alarm last. Any of them that cannot be had stops the trial before the
+alarm is set and before the kernel is asked for anything: the verdict fails,
+names the check and carries `stopped_before_suspend`. It is the rule of
+REQ-012 and of the recorder's REQ-023, applied here: no trial silently becomes
+a smaller one. `wrapper_completed` stays true in that case, because the
+wrapper did what it was meant to. The after-readings are taken after the
+observation window, as the scratch runs took them. The UART attribute is put
+back in the same `finally` as `mem_sleep`, and an attribute that was never
+reached counts as restored.
+
+**Decided, the wake checks.** With `--arm-ms`, `woke_before_backstop` passes
+when Linux's suspended time is at most the RTC alarm less `--wake-margin-s`
+(default 5 s); with `--expect-no-wake`, `slept_to_backstop` passes when it is
+at least that. The parser refuses an arm that would fire at or after that
+limit, because the two outcomes could not then be told apart. `--arm-ms`
+needs `--probe rpc`: `mcu_fired_once` is read over RPC.
+
+**Decided, the router's tty is found, not assumed.** The attribute's path is
+`/sys/class/tty/<tty>/power/wakeup`, with `<tty>` the one tty that the
+`arduino-router` process holds open; `--uart-wakeup-path` overrides that. No
+router, or more than one tty, stops the trial. On the image of 2026-11-16 the
+path found would be `ttyHS1`'s, the attribute the scratch script wrote.
+
+**Candidates, none measured.** The 500 ms default tolerance, set from the
+largest difference seen on the board (112 ms through the debug port, 70 ms
+over RPC); the 5 s margin; one second as the widest good bracket; a 5 s RPC
+timeout; that the board's OpenOCD reads the block with `mrw` as the scratch
+`probe.sh` did, and that `dump_image` takes about 54 s.
+
+**Not covered.** Which notification of the burst wakes Linux. A wake through
+VOL_DOWN. Whether the Bridge UART counts as a wake path: that is an open
+decision in `SPEC.md`, and this does not settle it. `millis()` wrapping after
+49.7 days reads as going backwards.
+
+**Evidence and its limit.** Tests against a fake router socket, a fake
+OpenOCD and the trial's fake `/sys` and `/proc`, and 38 single mutations each
+of which fails the suite (`docs/VALIDATION.md`). Both sketches compiled.
+**Nothing here has run on the board**: not the sketches, not the scripts, not
+the options.

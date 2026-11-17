@@ -1526,3 +1526,59 @@ session; that `SSH_CONNECTION` is set as OpenSSH documents it; that the
 stand-in script, and 60 single mutations each of which fails the suite
 (`docs/VALIDATION.md`). **Nothing here has run on the board, and no ssh
 command was run**: the one unit on the bench was in another session's hands.
+
+## D43 — the clock tolerance is a fixed part plus a rate of the interval, and the verdict records the rate (2026-11-17)
+
+Issue #66. D39 gave `trial.py`'s `*_clock_advanced` check one tolerance, 500
+ms, from differences seen over trials of about 23 s. On 2026-11-17 three
+longer trials showed the difference growing with the interval: the STM32's
+`millis()` advanced less than Linux's `CLOCK_BOOTTIME` by about 0.1% of it,
+over 126 s, 606 s and 3606 s alike. A healthy trial longer than about 8.5
+minutes failed the fixed tolerance; those three passed because it was widened
+by hand.
+
+**Decided, the bound.** The two elapsed times may differ by
+`--clock-tolerance-ms` plus `--clock-tolerance-ppm` of Linux's elapsed time.
+The first is the allowance for the reads and keeps its name and its default.
+The second is new. A rate of 0 is accepted and gives the old check.
+
+**Decided, symmetric, and no expected rate.** The check does not subtract the
+rate that was measured and bound what is left. That would build one unit's
+figure into every verdict, and would take a side on which clock is off.
+**Which of the two is off is not established**: neither was compared with a
+reference. The bound is the same in both directions.
+
+**Decided, the default rate is 2000 ppm, from the records of one unit.**
+Twice the largest rate over the three committed records of
+`trials/long-2026-11-17T060200Z` (996.2 ppm), rounded up to the next 100. A
+test computes it from those files and fails if the constant is anything
+else. The factor of two is a choice: a second unit, another temperature and
+another day are all untried, and a bound at the measured rate would fail on
+the first of them that differed. It is a candidate for any other unit.
+
+**Decided, the rate goes in the verdict.** `rate_ppm` is the
+microcontroller's elapsed time less Linux's, in ppm of Linux's, beside the
+figures it comes from; null when Linux's did not advance. With a bound of
+twice the rate seen, the check will not notice the rate moving by half, so
+the figure is recorded for a reader or a later tool to compare. `tolerance_ms`
+in the verdict is the bound applied, which is what it was in the records made
+before this, where the bound was the fixed part; `tolerance_fixed_ms` and
+`tolerance_rate_ppm` say how it was made.
+
+**The cost, stated.** D39 said a reset is not seen when the microcontroller's
+uptime at the first reading plus the time to its restart is inside the
+tolerance. That window was 0.5 s at every length and is now 0.55 s for a
+23 s trial and 7.7 s for an hour's. Every other restart loses far more than
+0.2% and fails as before. A rate at or above 1000000 ppm is refused, because
+it would pass a clock that did not advance at all.
+
+**Candidates.** The 2000 ppm default, for any unit but the one measured. The
+500 ms fixed part, still D39's: the RPC records need none of it, and no long
+trial has used the debug probe.
+
+**Evidence and its limit.** 19 tests, six of them reading the committed
+records, and 18 single mutations each of which fails them
+(`docs/VALIDATION.md`). **Nothing here has run on the board**: the one unit
+on the bench was in another session's hands, and no trial has been run with
+the new tolerance.
+

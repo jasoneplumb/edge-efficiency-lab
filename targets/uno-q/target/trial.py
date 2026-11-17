@@ -29,6 +29,12 @@ trial before the kernel is asked for anything: the verdict fails and names
 it. There is no fallback to a trial without it (the rule of REQ-012). The
 sketch keeps no reset counter, so a reset of the microcontroller is inferred
 only from its clock going backwards or advancing less than Linux's (D39).
+
+The two clocks may differ by --clock-tolerance-ms plus --clock-tolerance-ppm of
+Linux's elapsed time (issue #66, D43). The default rate is twice the largest
+measured on one unit over three intervals of 126 s to 3606 s, rounded up; which
+of the two clocks is off is not established. The verdict carries the rate each
+trial measured, `rate_ppm`, so a change in it is seen.
 """
 import argparse
 import json
@@ -51,7 +57,10 @@ OBSERVE_STEP_S = 5
 ROUTER = 'arduino-router'
 RESET_DETECTION = ('no reset counter: the sketch is loaded into memory the core allocates at each start, so a '
                    'reset of the microcontroller is inferred only from its clock going backwards '
-                   '(*_clock_not_backwards) or advancing less than Linux\'s (*_clock_advanced)')
+                   '(*_clock_not_backwards) or differing from Linux\'s elapsed time by more than '
+                   '--clock-tolerance-ms plus --clock-tolerance-ppm of it (*_clock_advanced)')
+CLOCK_TOLERANCE_MS = 500    # the fixed part, for the reads; D39's candidate, not derived from a record
+CLOCK_TOLERANCE_PPM = 2000  # twice the largest rate in trials/long-2026-11-17T060200Z, rounded up; one unit (D43)
 
 
 class StopBeforeSuspend(Exception):
@@ -202,11 +211,19 @@ def mcu_requested(args):
     return bool(args.probe or args.arm_ms is not None or args.expect_no_wake or args.uart_wakeup)
 
 
-def clock_checks(before, after, tolerance_ms):
+def clock_tolerance(linux_ms, fixed_ms, rate_ppm):
+    """How far the two clocks may part over this much of Linux's time: a fixed part and a rate of the interval."""
+    return fixed_ms + rate_ppm * max(linux_ms, 0) / 1e6
+
+
+def clock_checks(before, after, fixed_ms, rate_ppm):
     """(not backwards, advanced within tolerance, the figures) for one source's two readings.
 
     Each reading carries Linux's CLOCK_BOOTTIME just before and just after it, and the
-    tick word as read first and last; the midpoints of each pair are compared.
+    tick word as read first and last; the midpoints of each pair are compared. The
+    figures carry the rate measured, the microcontroller's elapsed time less Linux's
+    in ppm of Linux's (negative: the microcontroller's advanced less), or null when
+    Linux's did not advance. It says how far the clocks part, not which is off.
     """
     if not (before and after and before.get('ok') and after.get('ok')):
         return False, False, None
@@ -217,9 +234,11 @@ def clock_checks(before, after, tolerance_ms):
     linux_ms = (mid(after['boottime_ns']) - mid(before['boottime_ns'])) / 1e6
     mcu_ms = mid(after['millis']) - mid(before['millis'])
     diff = mcu_ms - linux_ms
+    bound = clock_tolerance(linux_ms, fixed_ms, rate_ppm)
     figures = {'linux_elapsed_ms': round(linux_ms, 1), 'mcu_elapsed_ms': round(mcu_ms, 1),
-               'difference_ms': round(diff, 1), 'tolerance_ms': tolerance_ms}
-    return after['millis'][0] >= before['millis'][1], abs(diff) <= tolerance_ms, figures
+               'difference_ms': round(diff, 1), 'rate_ppm': round(diff / linux_ms * 1e6, 1) if linux_ms > 0 else None,
+               'tolerance_ms': round(bound, 1), 'tolerance_fixed_ms': fixed_ms, 'tolerance_rate_ppm': rate_ppm}
+    return after['millis'][0] >= before['millis'][1], abs(diff) <= bound, figures
 
 
 def judge_mcu(args, mcu, suspended_s):
@@ -234,7 +253,8 @@ def judge_mcu(args, mcu, suspended_s):
         report['probes'] = {}
     for src in args.probe:
         before, after = mcu['probes'][src].get('before'), mcu['probes'][src].get('after')
-        not_backwards, advanced, figures = clock_checks(before, after, args.clock_tolerance_ms)
+        not_backwards, advanced, figures = clock_checks(before, after, args.clock_tolerance_ms,
+                                                        args.clock_tolerance_ppm)
         checks[src + '_probe_before'] = bool(before and before.get('ok'))
         checks[src + '_probe_after'] = bool(after and after.get('ok'))
         checks[src + '_clock_not_backwards'] = not_backwards
@@ -353,9 +373,9 @@ def run(args, target):
     start = dict(mode=args.mode, alarm_s=args.alarm_s, mem_sleep=target.read(power / 'mem_sleep'),
                  usb_state=usb_state(target))
     if extras:
-        start['options'] = {k: getattr(args, k) for k in ('probe', 'probe_addr', 'clock_tolerance_ms', 'arm_ms',
-                                                         'expect_no_wake', 'wake_margin_s', 'uart_wakeup',
-                                                         'uart_wakeup_path')}
+        start['options'] = {k: getattr(args, k) for k in ('probe', 'probe_addr', 'clock_tolerance_ms',
+                                                         'clock_tolerance_ppm', 'arm_ms', 'expect_no_wake',
+                                                         'wake_margin_s', 'uart_wakeup', 'uart_wakeup_path')}
     log('start', **start)
     exit_status = error = stopped = None
     try:
@@ -427,8 +447,12 @@ def parse(argv):
     m.add_argument('--probe-addr', type=_address,
                    help='the debug probe block\'s address from a locate in this boot of the microcontroller; '
                         'without it the trial scans SRAM first, about a minute')
-    m.add_argument('--clock-tolerance-ms', type=float, default=500,
-                   help='how far the microcontroller\'s elapsed time may differ from Linux\'s (default 500)')
+    m.add_argument('--clock-tolerance-ms', type=float, default=CLOCK_TOLERANCE_MS,
+                   help='the fixed part of how far the microcontroller\'s elapsed time may differ from Linux\'s '
+                        '(default %d)' % CLOCK_TOLERANCE_MS)
+    m.add_argument('--clock-tolerance-ppm', type=float, default=CLOCK_TOLERANCE_PPM,
+                   help='the part that grows with the interval, in ppm of Linux\'s elapsed time (default %d, twice '
+                        'the rate measured on one unit; 0 for the fixed part alone)' % CLOCK_TOLERANCE_PPM)
     m.add_argument('--arm-ms', type=int,
                    help='arm the Bridge sketch\'s countdown over RPC this long before its wake; needs --probe rpc')
     m.add_argument('--expect-no-wake', action='store_true',
@@ -449,6 +473,8 @@ def parse(argv):
         p.error('--probe-addr needs --probe debug')
     if not (math.isfinite(a.clock_tolerance_ms) and a.clock_tolerance_ms > 0):
         p.error('--clock-tolerance-ms must be a number above 0')
+    if not (math.isfinite(a.clock_tolerance_ppm) and 0 <= a.clock_tolerance_ppm < 1e6):
+        p.error('--clock-tolerance-ppm must be a number from 0 to below 1000000')
     if not (math.isfinite(a.wake_margin_s) and 0 < a.wake_margin_s < a.alarm_s):
         p.error('--wake-margin-s must be above 0 and below --alarm-s')
     if a.arm_ms is not None:

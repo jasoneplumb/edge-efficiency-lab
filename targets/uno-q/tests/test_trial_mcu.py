@@ -171,7 +171,8 @@ class McuTrialTest(unittest.TestCase):
         clock = verdict['mcu']['probes']['debug']['clock']
         self.assertEqual((clock['linux_elapsed_ms'], clock['mcu_elapsed_ms'], clock['difference_ms']),
                          (27000.0, 27000.0, 0.0))
-        self.assertEqual(clock['tolerance_ms'], 500)
+        self.assertEqual((clock['rate_ppm'], clock['tolerance_ms'], clock['tolerance_fixed_ms'],
+                          clock['tolerance_rate_ppm']), (0.0, 554.0, 500, 2000))
         self.assertEqual(verdict['mcu']['backstop'], {'alarm_s': 60, 'margin_s': 5, 'limit_s': 55})
         self.assertEqual(log[0]['options']['probe'], ['debug', 'rpc'])
 
@@ -338,7 +339,7 @@ class ClockChecksTest(unittest.TestCase):
     def test_the_midpoints_are_compared(self):
         b = {'ok': True, 'boottime_ns': [0, 1000 * 10 ** 6], 'millis': [5000, 5010]}
         a = {'ok': True, 'boottime_ns': [30000 * 10 ** 6, 30400 * 10 ** 6], 'millis': [34700, 34710]}
-        not_backwards, advanced, f = trial.clock_checks(b, a, 500)
+        not_backwards, advanced, f = trial.clock_checks(b, a, 500, 0)
         self.assertTrue(not_backwards)
         self.assertTrue(advanced)
         self.assertEqual((f['linux_elapsed_ms'], f['mcu_elapsed_ms'], f['difference_ms']), (29700.0, 29700.0, 0.0))
@@ -347,17 +348,17 @@ class ClockChecksTest(unittest.TestCase):
         b = {'ok': True, 'boottime_ns': [0, 0], 'millis': [0, 0]}
         for mcu_ms, want in ((1500, True), (1501, False), (500, True), (499, False)):
             a = {'ok': True, 'boottime_ns': [10 ** 9, 10 ** 9], 'millis': [mcu_ms, mcu_ms]}
-            self.assertEqual(trial.clock_checks(b, a, 500)[1], want, mcu_ms)
+            self.assertEqual(trial.clock_checks(b, a, 500, 0)[1], want, mcu_ms)
 
     def test_a_tick_that_did_not_move_is_not_backwards(self):
         b = {'ok': True, 'boottime_ns': [0, 0], 'millis': [7, 9]}
-        self.assertTrue(trial.clock_checks(b, {'ok': True, 'boottime_ns': [0, 0], 'millis': [9, 9]}, 1)[0])
-        self.assertFalse(trial.clock_checks(b, {'ok': True, 'boottime_ns': [0, 0], 'millis': [8, 9]}, 1)[0])
+        self.assertTrue(trial.clock_checks(b, {'ok': True, 'boottime_ns': [0, 0], 'millis': [9, 9]}, 1, 0)[0])
+        self.assertFalse(trial.clock_checks(b, {'ok': True, 'boottime_ns': [0, 0], 'millis': [8, 9]}, 1, 0)[0])
 
     def test_without_two_good_readings_nothing_passes(self):
         good_r = {'ok': True, 'boottime_ns': [0, 0], 'millis': [0, 0]}
         for b, a in ((None, good_r), (good_r, None), ({'ok': False}, good_r), (good_r, {'ok': False})):
-            self.assertEqual(trial.clock_checks(b, a, 500), (False, False, None))
+            self.assertEqual(trial.clock_checks(b, a, 500, 0), (False, False, None))
 
 
 class ParseTest(unittest.TestCase):
@@ -373,7 +374,9 @@ class ParseTest(unittest.TestCase):
                      ['--probe', 'rpc', '--arm-ms', '20000'],
                      ['--wake-margin-s', '0'], ['--wake-margin-s', '20'], ['--wake-margin-s', 'nan'],
                      ['--clock-tolerance-ms', '0'], ['--clock-tolerance-ms', '-5'], ['--clock-tolerance-ms', 'inf'],
-                     ['--clock-tolerance-ms', 'nan'], ['--uart-wakeup-path', '/sys/x'], ['--uart-wakeup', 'on'],
+                     ['--clock-tolerance-ms', 'nan'], ['--clock-tolerance-ppm', '-1'],
+                     ['--clock-tolerance-ppm', 'nan'], ['--clock-tolerance-ppm', 'inf'],
+                     ['--uart-wakeup-path', '/sys/x'], ['--uart-wakeup', 'on'],
                      ['--probe', 'jtag'], ['--openocd', 'openocd "unclosed'], ['--probe-addr', 'zz']):
             with self.subTest(argv=argv), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.parse(*argv)

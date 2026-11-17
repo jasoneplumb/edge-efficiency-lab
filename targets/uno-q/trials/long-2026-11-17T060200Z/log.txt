@@ -1,0 +1,6 @@
+boot_id 558868d1-b7fd-47b2-88c2-e3af0ba4efc9 start 2026-11-17T06:02:06Z
+L1-10min rc=0 2026-11-17T06:12:12Z args: --alarm-s 600
+L2-armed-120s rc=0 2026-11-17T06:14:39Z args: --alarm-s 660 --arm-ms 120000 --uart-wakeup enabled
+L3-60min rc=0 2026-11-17T07:15:05Z args: --alarm-s 3600
+boot_id 558868d1-b7fd-47b2-88c2-e3af0ba4efc9 end 2026-11-17T07:15:25Z
+DONE

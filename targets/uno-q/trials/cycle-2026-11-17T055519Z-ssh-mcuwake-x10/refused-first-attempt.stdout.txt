@@ -1,0 +1,1 @@
+{"error": "ssh-unavailable", "detail": "exit status 2: unoq-ssh: no address for the board. Set UNOQ_HOST, or attach it by USB so adb can read its wlan0 address."}

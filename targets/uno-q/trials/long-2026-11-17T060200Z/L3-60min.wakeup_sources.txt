@@ -1,0 +1,11 @@
+name		active_count	event_count	wakeup_count	expire_count	active_since	total_time	max_time	last_change	prevent_suspend_time
+4e00000.usb 	0		0		0		0		0		0		0		0		0
+ab00000.remoteproc	0		0		0		0		0		0		0		0		0
+6080000.remoteproc	0		0		0		0		0		0		0		0		0
+1c40000.spmi:pmic@0:pon@800:pwrkey	0		0		0		0		0		0		0		0		0
+alarmtimer.0.auto	0		0		0		0		0		0		0		0		0
+1c40000.spmi:pmic@0:rtc@6000	42		42		0		0		0		5		0		25957431		0
+gpio-keys   	0		0		0		0		0		0		0		0		0
+mmc0        	0		0		0		0		0		0		0		0		0
+4ef8800.usb 	0		0		0		0		0		0		0		0		0
+deleted     	0		0		0		0		0		0		0		0		0

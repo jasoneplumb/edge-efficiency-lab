@@ -1,0 +1,130 @@
+{
+  "type": "summary",
+  "serial": "2707241677",
+  "mode": "s2idle",
+  "out": "~/edge-efficiency-lab-trials/2707241677/cycle-2026-11-17T055519Z-ssh-mcuwake-x10",
+  "control": "ssh",
+  "host": "192.168.1.212",
+  "reboot_between_trials": false,
+  "trial_options": [
+    "--probe",
+    "rpc",
+    "--arm-ms",
+    "20000",
+    "--uart-wakeup",
+    "enabled"
+  ],
+  "same_boot": true,
+  "boot_ids": [
+    "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+  ],
+  "cycles_requested": 10,
+  "cycles_attempted": 10,
+  "cycles_passed": 10,
+  "pass": true,
+  "stopped": "completed",
+  "timed_out": false,
+  "first_failure": null,
+  "trials": [
+    {
+      "cycle": 1,
+      "name": "2026-11-17T055524Z-s2idle-rtc60-cycle001",
+      "outcome": "pass",
+      "estimated_suspended_s": 16.396809368,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 37.03,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    },
+    {
+      "cycle": 2,
+      "name": "2026-11-17T055606Z-s2idle-rtc60-cycle002",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.407356505,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 32.03,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    },
+    {
+      "cycle": 3,
+      "name": "2026-11-17T055644Z-s2idle-rtc60-cycle003",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.389441134,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 29.804,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    },
+    {
+      "cycle": 4,
+      "name": "2026-11-17T055720Z-s2idle-rtc60-cycle004",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.406621605,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 35.026,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    },
+    {
+      "cycle": 5,
+      "name": "2026-11-17T055800Z-s2idle-rtc60-cycle005",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.360569939,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 34.684,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    },
+    {
+      "cycle": 6,
+      "name": "2026-11-17T055841Z-s2idle-rtc60-cycle006",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.356777281,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 30.824,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    },
+    {
+      "cycle": 7,
+      "name": "2026-11-17T055917Z-s2idle-rtc60-cycle007",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.384643036,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 30.999,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    },
+    {
+      "cycle": 8,
+      "name": "2026-11-17T055954Z-s2idle-rtc60-cycle008",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.352493536,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 30.88,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    },
+    {
+      "cycle": 9,
+      "name": "2026-11-17T060030Z-s2idle-rtc60-cycle009",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.344520813,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 31.699,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    },
+    {
+      "cycle": 10,
+      "name": "2026-11-17T060107Z-s2idle-rtc60-cycle010",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.387687492,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 30.743,
+      "boot_id": "558868d1-b7fd-47b2-88c2-e3af0ba4efc9"
+    }
+  ]
+}

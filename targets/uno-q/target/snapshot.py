@@ -61,7 +61,12 @@ class Target:
         return [s for s in raw.decode('utf-8', 'replace').split('\0') if s]
 
     def write(self, path, text):
-        Path(path).write_text(text)
+        """One write(2), unbuffered: a buffered write the kernel refuses is made again on close (#52, #54)."""
+        fd = os.open(path, os.O_WRONLY)
+        try:
+            os.write(fd, text.encode())
+        finally:
+            os.close(fd)
 
     def euid(self):
         return os.geteuid()

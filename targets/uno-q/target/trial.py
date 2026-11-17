@@ -75,7 +75,12 @@ class Target:
             return None
 
     def write(self, path, text):
-        Path(path).write_text(text)
+        """One write(2), unbuffered: a buffered write the kernel refuses is made again on close (#52, #54)."""
+        fd = os.open(path, os.O_WRONLY)
+        try:
+            os.write(fd, text.encode())
+        finally:
+            os.close(fd)
 
     def uptime_s(self):
         raw = self.read(self.proc / 'uptime')

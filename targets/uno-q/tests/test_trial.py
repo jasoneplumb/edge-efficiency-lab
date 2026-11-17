@@ -5,14 +5,22 @@ tree under a temporary directory and imitates what the trial depends on:
 suspend.py's two records and exit status, the suspend counters, and the USB
 device controller's state. What the UNO Q actually does is in
 docs/VALIDATION.md, measured on the board.
+
+The script's own `write` is what runs (issue #54): the fake tree sits under
+`os.open`, `os.write` and `os.close` (fake_sysfs.py) and counts each write it
+receives, refused ones included, in `target.sysfs.log`.
 """
 import contextlib
 import importlib.util
 import io
 import json
 import pathlib
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from fake_sysfs import FakeSysfs  # noqa: E402
 
 TRIAL = pathlib.Path(__file__).resolve().parents[1] / 'target' / 'trial.py'
 spec = importlib.util.spec_from_file_location('trial_under_test', TRIAL)
@@ -33,6 +41,7 @@ class FakeTarget(trial.Target):
                             success_after=success_after, fail_after=fail_after, usb_after=usb_after)
         self.slept, self.rebooted, self.alarm_writes, self.alarm_error = [], 0, [], alarm_error
         self.restore_error = restore_error
+        self.sysfs = FakeSysfs(root, self.received)  # the whole tree: --uart-wakeup-path may name a file outside sys/
         for path, text in {
             'sys/power/mem_sleep': mem_sleep, 'sys/power/suspend_stats/success': '0',
             'sys/power/suspend_stats/fail': '0', 'sys/class/rtc/rtc0/wakealarm': '',
@@ -43,16 +52,21 @@ class FakeTarget(trial.Target):
             p.write_text(text + '\n')
 
     def write(self, path, text):
+        with self.sysfs.under(trial):  # the script's own write, with the fake tree under its `os`
+            super().write(path, text)
+
+    def received(self, path, text):
+        """The kernel's side of one write(2) to the fake /sys."""
         if pathlib.Path(path).name == 'wakealarm':
             if self.alarm_error:
-                raise self.alarm_error
+                raise self.sysfs.refusal(self.alarm_error)
             self.alarm_writes.append(text.strip())
         if pathlib.Path(path).name == 'mem_sleep':
             if self.restore_error:
-                raise self.restore_error
+                raise self.sysfs.refusal(self.restore_error)
             self.select(text.strip())  # as the kernel does: the brackets move, the list stays
             return
-        super().write(path, text)
+        FakeSysfs.replace(path, text)
 
     def select(self, mode):
         p = self.sys / 'power' / 'mem_sleep'
@@ -232,6 +246,65 @@ class TrialTest(unittest.TestCase):
         p.write_text('{"phase": "before"}\nTraceback (most recent call last):\n[1, 2]\n\n{"phase": "after"}\n')
         self.assertEqual([r['phase'] for r in trial.records(p)], ['before', 'after'])
         self.assertEqual(trial.records(self.root / 'missing'), [])
+
+
+ALARM = 'sys/class/rtc/rtc0/wakealarm'
+MEM_SLEEP = 'sys/power/mem_sleep'
+
+
+class OneWritePerRequest(unittest.TestCase):
+    """Issue #54: each write to /sys is one unbuffered write(2), so a refused one is not made again."""
+
+    setUp, trial = TrialTest.setUp, TrialTest.trial
+
+    def test_every_write_is_one_unbuffered_write_and_its_descriptor_is_closed(self):
+        _, verdict, _, target = self.trial()
+        self.assertTrue(verdict['pass'])
+        self.assertEqual(target.sysfs.log, [(ALARM, '0\n'), (ALARM, '+20\n'), (MEM_SLEEP, 'deep\n')])
+        self.assertEqual(target.sysfs.fds, {})
+
+    def test_an_alarm_the_kernel_refuses_is_asked_for_once(self):
+        _, verdict, _, target = self.trial(alarm_error=OSError(16, 'Device or resource busy'))
+        self.assertIn('Device or resource busy', verdict['error'])
+        self.assertEqual(target.sysfs.log, [(ALARM, '0\n')])
+        self.assertEqual(target.sysfs.fds, {})
+
+    def test_a_restore_the_kernel_refuses_is_asked_for_once(self):
+        _, verdict, log, target = self.trial(restore_error=OSError(5, 'Input/output error'))
+        self.assertIn('restore_failed', [r['type'] for r in log])
+        self.assertEqual(target.sysfs.count(MEM_SLEEP), 1)
+        self.assertEqual(target.sysfs.fds, {})
+
+    def test_the_fake_receives_a_refused_buffered_write_twice(self):
+        # That the tests above can fail (D5): the write the script used to make, `Path.write_text`, reaches the
+        # fake twice when refused, once at the flush and once more when the file is closed.
+        target = FakeTarget(self.root, alarm_error=OSError(16, 'Device or resource busy'))
+        with self.assertRaises(OSError):
+            target.sysfs.buffered_write(self.root / ALARM, '0\n')
+        self.assertEqual(target.sysfs.count(ALARM), 2)
+        accepting = FakeTarget(self.root)
+        accepting.sysfs.buffered_write(self.root / ALARM, '0\n')
+        self.assertEqual(accepting.sysfs.count(ALARM), 1)  # a write the kernel accepts is made once either way
+
+    def test_an_attribute_that_is_not_there_is_not_created(self):
+        target = FakeTarget(self.root)
+        missing = target.sys / 'class/rtc/rtc0/absent'
+        with self.assertRaises(FileNotFoundError):
+            target.write(missing, '0\n')
+        self.assertFalse(missing.exists())
+        self.assertEqual((target.sysfs.log, target.sysfs.fds), ([], {}))
+
+    def test_the_write_off_the_fake_is_one_os_write_and_closes_its_descriptor(self):
+        # The same method with the real `os` under it, on a temporary file: not sysfs, and not a refusal.
+        calls, real = [], (trial.os.write, trial.os.close)
+        self.addCleanup(lambda: (setattr(trial.os, 'write', real[0]), setattr(trial.os, 'close', real[1])))
+        trial.os.write = lambda fd, data: calls.append(('write', data)) or real[0](fd, data)
+        trial.os.close = lambda fd: calls.append(('close',)) or real[1](fd)
+        attribute = self.root / 'attribute'
+        attribute.write_text('')
+        trial.Target().write(attribute, 'enabled\n')
+        self.assertEqual(calls, [('write', b'enabled\n'), ('close',)])
+        self.assertEqual(attribute.read_text(), 'enabled\n')
 
 
 if __name__ == '__main__':

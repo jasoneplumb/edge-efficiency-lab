@@ -74,7 +74,7 @@ class McuTarget(FakeTarget):
         (other / 'comm').write_text('getty\n')
         os.symlink('/dev/ttyMSM0', str(other / 'fd' / '0'))
 
-    def write(self, path, text):
+    def received(self, path, text):
         p = pathlib.Path(path)
         if p.name == 'wakealarm':
             self.events.append('alarm')
@@ -82,10 +82,10 @@ class McuTarget(FakeTarget):
             self.events.append('uart ' + text.strip())
             self.uart_writes.append(text.strip())
             if len(self.uart_writes) > 1 and self.uart_restore_error:
-                raise self.uart_restore_error
+                raise self.sysfs.refusal(self.uart_restore_error)
             if not self.uart_sticks:
                 return
-        super().write(path, text)
+        super().received(path, text)
 
     def run_suspend(self, mode, stdout, stderr):
         self.events.append('suspend')
@@ -198,6 +198,15 @@ class McuTrialTest(unittest.TestCase):
         _, verdict, _, target = self.trial(['--uart-wakeup', 'enabled'], uart='enabled')
         self.assertTrue(verdict['pass'])
         self.assertEqual(target.uart_writes, ['enabled'])
+
+    def test_a_refused_write_of_the_attribute_is_asked_for_once(self):
+        # Issue #54: the fake counts each write(2) it receives; the refused restore is the second and the last.
+        _, verdict, log, target = self.trial(['--uart-wakeup', 'enabled'],
+                                             uart_restore_error=OSError(5, 'Input/output error'))
+        self.assertIn('uart_wakeup_restore_failed', [r['type'] for r in log])
+        uart = target.sysfs.rel(target.uart)
+        self.assertEqual([w for w in target.sysfs.log if w[0] == uart], [(uart, 'enabled\n'), (uart, 'disabled\n')])
+        self.assertEqual(target.sysfs.fds, {})
 
     def test_the_path_can_be_given(self):
         other = self.root / 'elsewhere' / 'wakeup'

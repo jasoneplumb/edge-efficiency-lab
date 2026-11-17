@@ -8,6 +8,10 @@ behaviours the restore depends on: writing a state name to mem_sleep moves
 the brackets, and writing to a power/wakeup attribute replaces its value.
 What the UNO Q's own tree holds, and whether its kernel accepts these writes,
 is a bench step in issue #15 and is not shown here.
+
+The script's own `write` is what runs (issue #54): the fake tree sits under
+`os.open`, `os.write` and `os.close` (fake_sysfs.py), and `target.writes` is
+every write it received, refused ones included.
 """
 import contextlib
 import importlib.util
@@ -15,8 +19,12 @@ import io
 import json
 import hashlib
 import pathlib
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from fake_sysfs import FakeSysfs  # noqa: E402
 
 SNAPSHOT = pathlib.Path(__file__).resolve().parents[1] / 'target' / 'snapshot.py'
 spec = importlib.util.spec_from_file_location('snapshot_under_test', SNAPSHOT)
@@ -63,7 +71,8 @@ class FakeTarget(snapshot.Target):
         self.write_errors = write_errors or {}  # relative sysfs path -> the OSError its write raises
         self.ignored = set(ignored)             # relative sysfs paths whose writes the kernel accepts and ignores
         self.unreadable = set(unreadable)       # paths under the root that exist and cannot be read
-        self.writes = []
+        self.sysfs = FakeSysfs(self.sys, self.received)
+        self.writes = self.sysfs.log  # (relative sysfs path, text) for each write(2) the fake received
         tree = dict(TREE)
         tree.update({k.replace('__', '/'): v for k, v in replace.items()})
         for path in drop:
@@ -90,16 +99,20 @@ class FakeTarget(snapshot.Target):
         return self.read(self.sys / rel)
 
     def write(self, path, text):
-        rel = pathlib.Path(path).relative_to(self.sys).as_posix()
-        self.writes.append((rel, text))
+        with self.sysfs.under(snapshot):  # the script's own write, with the fake tree under its `os`
+            super().write(path, text)
+
+    def received(self, path, text):
+        """The kernel's side of one write(2) to the fake /sys."""
+        rel = self.sysfs.rel(path)
         if rel in self.write_errors:
-            raise self.write_errors[rel]
+            raise self.sysfs.refusal(self.write_errors[rel])
         if rel in self.ignored:
             return
         if rel == 'power/mem_sleep':  # as the kernel does: the brackets move, the list stays
             words = snapshot.offered(self.get(rel))
             text = ' '.join('[%s]' % w if w == text.strip() else w for w in words) + '\n'
-        super().write(path, text)
+        FakeSysfs.replace(path, text)
 
     def euid(self):
         return self.fake_euid
@@ -422,6 +435,28 @@ class RestoreTest(Case):
         self.assertEqual((row['wrote'], row['after'], row['matches']), (None, 'enabled', False))
         self.assertIn('Invalid argument', row['error'])
         self.assertEqual([s for s, r in self.rows(out).items() if not r['matches']], [USB])
+        # One write(2) reached the fake for the refused attribute, and one for each of the others (issue #54).
+        self.assertEqual(sorted(target.writes), sorted([('power/mem_sleep', 'deep\n'), (USB, 'disabled\n'),
+                                                        (KEYS, 'enabled\n')]))
+        self.assertEqual(target.sysfs.fds, {})
+
+    def test_the_fake_receives_a_refused_buffered_write_twice(self):
+        # That the test above can fail (D5): the write the script used to make, `Path.write_text`, reaches the
+        # fake twice when refused, once at the flush and once more when the file is closed.
+        target = self.changed(write_errors={USB: OSError(22, 'Invalid argument')})
+        with self.assertRaises(OSError):
+            target.sysfs.buffered_write(target.sys / USB, 'disabled\n')
+        self.assertEqual(target.sysfs.count(USB), 2)
+        target.sysfs.buffered_write(target.sys / KEYS, 'enabled\n')
+        self.assertEqual(target.sysfs.count(KEYS), 1)  # a write the kernel accepts is made once either way
+
+    def test_an_attribute_that_is_not_there_is_not_created(self):
+        target = FakeTarget(self.root)
+        missing = target.sys / 'devices/soc0/power/wakeup'
+        with self.assertRaises(FileNotFoundError):
+            target.write(missing, 'enabled\n')
+        self.assertFalse(missing.exists())
+        self.assertEqual((target.writes, target.sysfs.fds), ([], {}))
 
     def test_a_write_the_kernel_accepts_and_ignores_does_not_count_as_restored(self):
         for rel in ('power/mem_sleep', KEYS):

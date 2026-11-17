@@ -1415,3 +1415,34 @@ matrix is added here.
 suite on 3.9.6, 3.11.15, 3.12.14, 3.14.8 and 3.15.2 on one macOS host, by
 hand (`docs/VALIDATION.md`). Why 3.9 loops is recalled from CPython's history
 (bpo-25782) and was not checked. **The fake only**: no board.
+
+## D41 — every write to `/sys` from the target scripts is one unbuffered write (2026-11-16)
+
+Issue #54. D38 made `suspend.py`'s two writes one `os.open` and one
+`os.write` each. `target/trial.py` and `target/snapshot.py` still wrote the
+RTC alarm, the `mem_sleep` selection and the `power/wakeup` attributes with
+`Path.write_text`, the buffered write that Python makes a second time when
+the kernel refuses it.
+
+**Decision.** D38's rule holds for every write to `/sys` by a script under
+`target/`: `os.open(..., O_WRONLY)`, one `os.write`, and the descriptor
+closed whether or not the write raises. Each script keeps its own
+six-line method. `snapshot.py` is copied to the board alone and `suspend.py`
+is an imported file run as a separate process (D25), so there is no module
+all three could share without adding a file each of them needs beside it.
+
+**The fakes.** The tests' fake targets overrode the scripts' `write`, so the
+line that was wrong ran in no test. Their kernel behaviour is moved under
+`os.open`, `os.write` and `os.close` in one shared module,
+`tests/fake_sysfs.py`, which counts each write received; the scripts' own
+method now runs. `test_suspend.py` keeps the fake kernel #52 gave it.
+
+**Not covered.** A short write is not checked for. No `O_TRUNC` and no
+`O_CREAT`, both of which `write_text` passed; that neither matters to a
+sysfs attribute is assumed, not measured.
+
+**Evidence and its limit.** Tests written first and seen to fail, 16
+mutations, and a hand run against a temporary file and a closed pipe on
+macOS (`docs/VALIDATION.md`). **The fake only**: neither changed script has
+run on the board, and no record shows the board refusing any write these two
+scripts make.

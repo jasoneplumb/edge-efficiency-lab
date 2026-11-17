@@ -1392,3 +1392,26 @@ OpenOCD and the trial's fake `/sys` and `/proc`, and 38 single mutations each
 of which fails the suite (`docs/VALIDATION.md`). Both sketches compiled.
 **Nothing here has run on the board**: not the sketches, not the scripts, not
 the options.
+
+## D40 — a fake's refusal is a new exception each time (2026-11-16)
+
+Issue #59. `test_suspend.py` did not finish on Python 3.9.6. The fake kernel
+raised the one `OSError` object a test configured at every write it refused.
+Python's buffered writer makes a refused write twice (D38) and chains the
+second failure to the first, so that object became its own `__context__`, and
+3.9 did not return from the next exception raised while it was handled.
+
+**Decision.** The fake kernel builds a new exception, of the configured type
+and arguments, for each refused write, as a kernel gives each failed
+`write(2)` its own error. The suite is made to end on 3.9 rather than 3.9
+being declared unsupported: the defect was in the fake on every version, and
+3.9 was the version that showed it. `target/suspend.py` is not changed.
+
+**Not decided.** Which host Pythons are supported. CI runs one, the hosted
+runner's; `PROCEDURE.md` asks for 3.10 or later for the recorder. No CI
+matrix is added here.
+
+**Evidence and its limit.** A test written first and seen to fail, and the
+suite on 3.9.6, 3.11.15, 3.12.14, 3.14.8 and 3.15.2 on one macOS host, by
+hand (`docs/VALIDATION.md`). Why 3.9 loops is recalled from CPython's history
+(bpo-25782) and was not checked. **The fake only**: no board.

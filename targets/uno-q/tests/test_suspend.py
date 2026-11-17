@@ -15,6 +15,7 @@ The fake kernel counts the writes it receives (issue #52). One write(2) from
 the script is one entry in its log, whether it arrives through `os.write` or
 through Python's buffered file objects, which the fake leaves as they are:
 what they do with a write the kernel refuses is theirs, not imitated here.
+Each refusal is a new exception object, never the configured one (issue #59).
 """
 import contextlib
 import importlib.util
@@ -103,7 +104,7 @@ class FakeKernel:
         self.log.append((name, data))
         value = data.strip()
         if name == 'mem_sleep' and self.mem_sleep_write_fails:
-            raise self.mem_sleep_write_fails
+            raise self.refusal(self.mem_sleep_write_fails)
         elif name == 'mem_sleep':
             offered = self.selected().replace('[', '').replace(']', '').split()
             if self.honours_selection and value in offered:
@@ -112,7 +113,7 @@ class FakeKernel:
         elif name == 'state' and value == 'mem' and self.state_write_fails:
             fail = self.root / 'suspend_stats' / 'fail'
             fail.write_text('%d\n' % (int(fail.read_text()) + 1))
-            raise self.state_write_fails
+            raise self.refusal(self.state_write_fails)
         elif name == 'state' and value == 'mem':
             self.clock.run(self.AWAKE_NS)
             self.clock.suspend(self.suspended_ns)
@@ -123,6 +124,12 @@ class FakeKernel:
                 success.write_text('%d\n' % (int(success.read_text()) + 1))
         else:
             raise AssertionError('unexpected write to %s: %r' % (name, data))
+
+    @staticmethod
+    def refusal(configured):
+        """A new exception for each refused write, as each failed write(2) is. Raising the configured object
+        twice, at a buffered writer's flush and at its close, made it its own __context__ (issue #59)."""
+        return type(configured)(*configured.args)
 
     def count(self, name):
         """How many writes to that file the kernel received, refused ones included."""
@@ -355,6 +362,26 @@ class Refusals(SuspendCase):
         k = self.kernel()
         (k.path_class()(k.root) / 'state').write_text('mem\n')
         self.assertEqual(k.count('state'), 1)  # a write the kernel accepts is made once either way
+
+    def test_each_refusal_from_the_fake_is_a_new_exception(self):
+        # A kernel's refusal is a new OSError at each write(2). One object raised at the flush and again at the
+        # close became its own __context__, and Python before 3.11 never returns from the next raise while it
+        # is being handled (#59). Caught by hand and asserted outside the handler, so this fails and does not hang.
+        for name, refusal in (('state', 'state_write_fails'), ('mem_sleep', 'mem_sleep_write_fails')):
+            configured = OSError(22, 'Invalid argument')
+            k = self.kernel(**{refusal: configured})
+            caught = []
+            for attempt in (lambda: k.write(name, 'mem\n'), lambda: k.write(name, 'mem\n'),
+                            lambda: (k.path_class()(k.root) / name).write_text('mem\n')):
+                try:
+                    attempt()
+                except OSError as e:
+                    caught.append(e)
+            self.assertEqual([(type(e), e.args) for e in caught], [(OSError, (22, 'Invalid argument'))] * 3, name)
+            self.assertEqual(len({id(e) for e in caught + [configured]}), 4, name)
+            buffered = caught[-1]  # the second of the two the buffered writer was given, the first its context
+            self.assertIsNot(buffered.__context__, buffered, name)
+            self.assertNotIn(id(configured), (id(buffered.__context__), id(buffered.__cause__)), name)
 
     def test_every_write_is_one_unbuffered_write_and_its_descriptor_is_closed(self):
         k = self.kernel(mem_sleep='[s2idle] deep')

@@ -1,45 +1,79 @@
 #!/usr/bin/env python3
-"""A bounded run of suspend trials on one UNO Q, driven from the host over adb, ending in one JSON summary.
+"""A bounded run of suspend trials on one UNO Q, driven from the host over adb or SSH, ending in one JSON summary.
 
     UNOQ_SUDO=... python3 cycle.py s2idle --serial 2707241677 --cycles 5 \\
         --trial-py /home/arduino/eel/trial.py --password-env UNOQ_SUDO --out runs/NAME
 
-Each cycle starts target/trial.py on the board as its docstring says, waits for
-the board to leave adb and to come back (the trial reboots it, issue #27),
-pulls the trial's directory into a new directory under --out and reads its
-verdict. One JSON line per trial is appended to OUT/cycles.ndjson as it
-happens; the summary is the one line on stdout and OUT/summary.json.
+    UNOQ_SUDO=... python3 cycle.py s2idle --control ssh --cycles 100 --alarm-s 60 --observe-s 2 \\
+        --trial-py /home/arduino/eel/trial.py --password-env UNOQ_SUDO --out runs/NAME \\
+        -- --probe rpc --arm-ms 20000 --uart-wakeup enabled
 
-What bounds it (issue #14): --cycles is required, every trial has
---trial-timeout-s from its start command to its verdict, and the run stops at
-the first trial that does not pass or does not finish. It never starts another
-trial after that one.
+Each cycle starts target/trial.py on the board as its docstring says, gets the
+trial's directory into a new directory under --out and reads its verdict. One
+JSON line per trial is appended to OUT/cycles.ndjson as it happens; the
+summary is the one line on stdout and OUT/summary.json.
+
+Two control paths, --control (issue #61):
+
+    adb (default)  the board is named by --serial. A suspend loses the USB port
+                   (issue #27), so the trial is told to reboot, and the run waits
+                   for the board to leave adb and to come back before `adb pull`.
+                   Every trial is on a boot of its own.
+    ssh            every command goes through unoq-ssh.sh beside this file, which
+                   finds the board from UNOQ_HOST, adb or the address it remembers.
+                   The address is found once, at the start, and held for the run.
+                   No reboot: the run polls the trial's record until it holds a
+                   verdict, then copies the directory as a tar stream. --serial is
+                   optional and names the board's host key, as UNOQ_SERIAL does.
+
+Words after a bare `--` are options for trial.py, passed as they are after the
+ones this script sets (--out, --alarm-s, --observe-s and, over adb,
+--reboot-if-usb-lost), which may not be among them. They are checked against
+the trial.py beside this script before any board is asked anything; the copy
+on the board is the one that runs.
+
+What bounds it (issue #14), on either path: --cycles is required, every trial
+has --trial-timeout-s from its start command to its verdict, and the run stops
+at the first trial that does not pass or does not finish. It never starts
+another trial after that one.
 
 What it does not do: recover a board that does not come back. It has no power
 switch to actuate. Such a run ends `timed_out` with `device_returned` false and
 the board is left as it is, so this is a tool for an operator who is present,
 not for an unattended run.
 
-The board is named by its adb serial. The sudo password is read from the
-environment variable --password-env names, handed to sudo on the adb process's
-stdin, and written nowhere. Exit status 0 when every cycle passed, 1 when the
-run stopped early, 2 with one `error` object when it was refused (issue #24).
+The summary says which control path was used, whether the trials were told to
+reboot, and whether they shared a boot: the boot ID is read from each trial's
+own record, not assumed from the path. The sudo password is read from the
+environment variable --password-env names, handed to sudo on the control
+process's stdin, and written nowhere. Exit status 0 when every cycle passed,
+1 when the run stopped early, 2 with one `error` object when it was refused
+(issue #24).
 """
 import argparse
+import contextlib
+import importlib.util
+import io
 import json
 import math
 import os
 import shlex
 import subprocess
 import sys
+import tarfile
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ADB = 'adb'
 MAX_CYCLES = 1000    # a typing slip must not become a week of reboots
 COMMAND_CAP_S = 30   # no single `adb devices` is waited on for longer
 REDACTED = '[redacted]'
 CHARS_KEPT = 400     # of a command's output, in a record
+HERE = Path(__file__).resolve().parent
+SSH_SCRIPT = HERE / 'unoq-ssh.sh'
+TRIAL_PY = HERE.parent / 'target' / 'trial.py'  # this repository's copy: what the options after `--` are checked against
+SSH_NO_ANSWER = 255  # ssh's own exit status when it reached or logged in to nothing; any other is the remote command's
+OWNED = ('--out', '--alarm-s', '--observe-s', '--reboot-if-usb-lost')  # trial.py options this script sets itself
 
 
 class Result:
@@ -52,17 +86,19 @@ class Result:
 class Host:
     """Everything the run touches outside its output directory, so tests can stand in a fake."""
 
-    def run(self, argv, stdin=None, timeout=None):
+    def run(self, argv, stdin=None, timeout=None, env=None, binary=False):
+        """`env` is added to this process's environment for the child. `binary` leaves stdout as the bytes received."""
+        text = {} if binary else {'universal_newlines': True, 'errors': 'replace'}
         try:
-            # With nothing to send, the child gets no stdin at all: `adb shell` would otherwise read ours.
+            # With nothing to send, the child gets no stdin at all: `adb shell` and ssh would otherwise read ours.
             p = subprocess.run(argv, input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
-                               universal_newlines=True, errors='replace')
+                               env={**os.environ, **env} if env else None, **text)
         except subprocess.TimeoutExpired:
             return Result(None, timed_out=True)
         except OSError as e:
             return Result(None, stderr='%s: %s' % (type(e).__name__, e))
-        return Result(p.returncode, p.stdout, p.stderr)
+        return Result(p.returncode, p.stdout, p.stderr.decode(errors='replace') if binary else p.stderr)
 
     def now(self):
         return time.monotonic()
@@ -87,7 +123,7 @@ class Refusal(Exception):
 
 def said(result, secret=None):
     """A command's output, for a record: never the password, and never all of a long one."""
-    text = ' '.join((result.stderr + ' ' + result.stdout).split())
+    text = ' '.join((result.stderr + ' ' + (result.stdout if isinstance(result.stdout, str) else '')).split())
     if secret:
         text = text.replace(secret, REDACTED)
     return 'exit status %s: %s' % (result.status, text[:CHARS_KEPT])
@@ -120,37 +156,195 @@ def wait(host, serial, want, deadline, poll_s):
     return None
 
 
-def verdict_of(path):
-    """The last `verdict` record trial.py wrote, or None. The file ends with a `reboot` record when it rebooted."""
-    found = None
-    try:
-        lines = Path(path).read_text(errors='replace').splitlines()
-    except OSError:
-        return None
-    for line in lines:
+def objects(text):
+    """The lines of a record that are JSON objects; the rest are dropped."""
+    found = []
+    for line in text.splitlines():
         try:
             r = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if isinstance(r, dict) and r.get('type') == 'verdict':
-            found = r
+        if isinstance(r, dict):
+            found.append(r)
     return found
 
 
-def start_command(a, remote):
-    """One string for the board's shell: `adb shell` joins its arguments with spaces, which would lose the empty prompt."""
+def read(path):
+    try:
+        return Path(path).read_text(errors='replace')
+    except OSError:
+        return ''
+
+
+def verdict_in(text):
+    """The last `verdict` record in trial.py's record, or None. The record ends with a `reboot` record when it rebooted."""
+    return next((r for r in reversed(objects(text)) if r.get('type') == 'verdict'), None)
+
+
+def verdict_of(path):
+    return verdict_in(read(path))
+
+
+def boot_of(path):
+    """The boot the trial ran on: the boot ID in suspend.py's before-record, or None when the record names none."""
+    boot = next((r.get('boot_id') for r in objects(read(path)) if r.get('phase') == 'before'), None)
+    return boot if isinstance(boot, str) and boot else None
+
+
+def unpack(data, name, local):
+    """Write the tar of one trial directory, `name`, as `local`. ValueError, with nothing more written, on anything else.
+
+    Only plain files and directories inside `name` are taken: the archive comes from the board, and a link or a
+    path that leaves the directory is not a trial record.
+    """
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            for m in tar:
+                parts = PurePosixPath(m.name).parts
+                if parts[:1] != (name,) or '..' in parts or not (m.isdir() or m.isfile()):
+                    raise ValueError('unexpected member in the archive: %r' % m.name)
+                target = local.joinpath(*parts[1:])
+                if m.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(tar.extractfile(m).read())
+    except tarfile.TarError as e:
+        raise ValueError('not a tar archive: %s' % e)
+    if not local.is_dir():
+        raise ValueError('no directory %r in the archive' % name)
+
+
+class Adb:
+    """The board on USB, named by its adb serial. A suspend loses the port (#27); the trial's reboot brings it back."""
+
+    name, reboots, address = 'adb', True, None
+
+    def __init__(self, host, a):
+        self.host, self.serial = host, a.serial
+
+    def probe(self, password):
+        r = self.host.run([ADB, 'devices'], timeout=COMMAND_CAP_S)
+        if r.status != 0:
+            raise Refusal('adb-unavailable', detail='timed out' if r.timed_out else said(r, password))
+        if not listed(r.stdout, self.serial):
+            raise Refusal('device-not-found', serial=self.serial)
+
+    def shell(self, command, stdin=None, timeout=None):
+        return self.host.run([ADB, '-s', self.serial, 'shell', command], stdin=stdin, timeout=timeout)
+
+    def collect(self, a, rec, password, started, deadline, remote, local):
+        """Wait for the board to leave adb and to return, then pull. None, or the (outcome, phase, detail) it ended on."""
+        dropped = wait(self.host, self.serial, False, deadline, a.poll_s)
+        if dropped is None:
+            return 'timed_out', 'wait_drop', None
+        rec['time_to_drop_s'] = round(dropped - started, 3)
+
+        back = wait(self.host, self.serial, True, deadline, a.poll_s)
+        rec['device_returned'] = back is not None
+        if back is None:
+            return 'timed_out', 'wait_return', None
+        rec['time_to_return_s'] = round(back - started, 3)
+
+        left = deadline - self.host.now()
+        if left <= 0:
+            return 'timed_out', 'pull', None
+        r = self.host.run([ADB, '-s', self.serial, 'pull', remote, str(local)], timeout=left)
+        if r.timed_out:
+            return 'timed_out', 'pull', None
+        if r.status != 0:
+            return 'pull_failed', 'pull', said(r, password)
+        return None
+
+
+class Ssh:
+    """The board over SSH, through unoq-ssh.sh. No reboot: the link answers again after a resume (issues #27, #61)."""
+
+    name, reboots = 'ssh', False
+
+    def __init__(self, host, a):
+        self.host, self.script, self.address = host, a.ssh_script, None
+        self.env = {'UNOQ_SERIAL': a.serial} if a.serial else {}  # the script's name for the board's key and address
+
+    def probe(self, password):
+        """One command through the script, which finds the board; the address it was reached at is then held."""
+        r = self.shell('echo "$SSH_CONNECTION"', timeout=COMMAND_CAP_S)
+        if r.status != 0:
+            raise Refusal('ssh-unavailable', detail='timed out' if r.timed_out else said(r, password))
+        words = r.stdout.split()  # client address and port, then the board's: what sshd says it was reached at
+        address = self.host.env('UNOQ_HOST') or (words[2] if len(words) == 4 else None)
+        if not address:
+            raise Refusal('ssh-address-unknown', detail='UNOQ_HOST is not set and the board did not say where it was '
+                                                        'reached: ' + said(r, password))
+        self.address = self.env['UNOQ_HOST'] = address  # a lookup that changed its answer mid-run would be another board
+
+    def shell(self, command, stdin=None, timeout=None, binary=False):
+        """One string for the board's shell, as ssh joins its arguments with spaces too."""
+        return self.host.run([str(self.script), command], stdin=stdin, timeout=timeout, env=dict(self.env),
+                             binary=binary)
+
+    def collect(self, a, rec, password, started, deadline, remote, local):
+        """Poll the record until it holds a verdict, then copy the directory. None, or what it ended on.
+
+        An ssh that reaches nothing is the board asleep or gone, and one that is answered without a verdict is a
+        trial still running: neither ends the wait. It is bounded twice, as wait() is.
+        """
+        host, seen, answered = self.host, None, None
+        record = 'cat ' + shlex.quote(remote + '/trial.ndjson')
+        for _ in range(int(math.ceil(max(deadline - host.now(), 0) / a.poll_s)) + 1):
+            left = deadline - host.now()
+            if left <= 0:
+                break
+            r = self.shell(record, timeout=min(left, COMMAND_CAP_S))
+            answered = r.status is not None and r.status != SSH_NO_ANSWER
+            if r.status == 0 and verdict_in(r.stdout) is not None:
+                seen = host.now()
+                break
+            host.sleep(max(min(a.poll_s, deadline - host.now()), 0))
+        rec['device_returned'] = answered  # whether the last poll was answered; None when there was no time for one
+        if seen is None:
+            return 'timed_out', 'wait_verdict', None
+        rec['time_to_verdict_s'] = round(seen - started, 3)
+
+        left = deadline - host.now()
+        if left <= 0:
+            return 'timed_out', 'pull', None
+        parent, _, name = remote.rpartition('/')
+        r = self.shell(' '.join(shlex.quote(w) for w in ('tar', '-C', parent or '/', '-cf', '-', name)), timeout=left,
+                       binary=True)
+        if r.timed_out:
+            return 'timed_out', 'pull', None
+        if r.status != 0:
+            return 'pull_failed', 'pull', said(r, password)
+        try:
+            unpack(r.stdout, name, local)
+        except (ValueError, OSError) as e:
+            return 'pull_failed', 'pull', '%s: %s' % (type(e).__name__, e)
+        return None
+
+
+CONTROLS = {'adb': Adb, 'ssh': Ssh}
+
+
+def start_command(a, control, remote):
+    """One string for the board's shell: `adb shell` joins its arguments with spaces, which would lose the empty prompt.
+
+    systemd-run returns at once and leaves the trial running outside the session that started it, which a suspend
+    may end on either path. Only a path that loses the board at a suspend asks the trial to reboot.
+    """
     words = ['sudo', '-S', '-p', '', 'systemd-run', '--collect', 'python3', a.trial_py, a.mode, '--out', remote,
-             '--alarm-s', str(a.alarm_s), '--observe-s', str(a.observe_s), '--reboot-if-usb-lost']
+             '--alarm-s', str(a.alarm_s), '--observe-s', str(a.observe_s)]
+    words += (['--reboot-if-usb-lost'] if control.reboots else []) + a.trial_options
     return ' '.join(shlex.quote(w) for w in words)
 
 
-def trial(host, a, password, index, out):
+def trial(host, a, control, password, index, out):
     """One cycle, from its start command to its verdict. Returns its record."""
     name = '%s-%s-rtc%d-cycle%03d' % (host.stamp(), a.mode, a.alarm_s, index)
     remote = a.remote_dir.rstrip('/') + '/' + name
     rec = {'type': 'trial', 'cycle': index, 'name': name, 'outcome': None, 'phase': None, 'detail': None,
            'failed_checks': None, 'estimated_suspended_s': None, 'time_to_drop_s': None, 'time_to_return_s': None,
-           'device_returned': None, 'dir': None}
+           'time_to_verdict_s': None, 'device_returned': None, 'boot_id': None, 'dir': None}
 
     def end(outcome, phase=None, detail=None):
         rec.update(outcome=outcome, phase=phase, detail=detail)
@@ -158,36 +352,20 @@ def trial(host, a, password, index, out):
 
     started = host.now()
     deadline = started + a.trial_timeout_s
-    r = host.run([ADB, '-s', a.serial, 'shell', start_command(a, remote)], stdin=password + '\n',
-                 timeout=a.trial_timeout_s)
+    r = control.shell(start_command(a, control, remote), stdin=password + '\n', timeout=a.trial_timeout_s)
     if r.timed_out:
         return end('timed_out', 'start')
     if r.status != 0:
         return end('start_failed', 'start', said(r, password))
 
-    dropped = wait(host, a.serial, False, deadline, a.poll_s)
-    if dropped is None:
-        return end('timed_out', 'wait_drop')
-    rec['time_to_drop_s'] = round(dropped - started, 3)
-
-    back = wait(host, a.serial, True, deadline, a.poll_s)
-    rec['device_returned'] = back is not None
-    if back is None:
-        return end('timed_out', 'wait_return')
-    rec['time_to_return_s'] = round(back - started, 3)
-
-    left = deadline - host.now()
-    if left <= 0:
-        return end('timed_out', 'pull')
     local = out / name
-    r = host.run([ADB, '-s', a.serial, 'pull', remote, str(local)], timeout=left)
+    failure = control.collect(a, rec, password, started, deadline, remote, local)
     if local.is_dir():
-        rec['dir'] = name  # whatever arrived is kept, whether or not the pull finished
-    if r.timed_out:
-        return end('timed_out', 'pull')
-    if r.status != 0:
-        return end('pull_failed', 'pull', said(r, password))
+        rec['dir'] = name  # whatever arrived is kept, whether or not the copy finished
+    if failure:
+        return end(*failure)
 
+    rec['boot_id'] = boot_of(local / 'suspend.json')
     verdict = verdict_of(local / 'trial.ndjson')
     if verdict is None:
         return end('no_verdict', 'verdict', 'no verdict record in %s/trial.ndjson' % name)
@@ -207,22 +385,22 @@ def run(a, host):
         raise Refusal('password-env-unset', option='--password-env')
     out = Path(a.out)
     try:
-        out.mkdir(parents=True, exist_ok=False)  # before adb is asked anything: a refused run reaches for no board
+        out.mkdir(parents=True, exist_ok=False)  # before adb or ssh is asked anything: a refused run reaches for no board
     except FileExistsError:
         raise Refusal('out-exists', out=str(out))
     except OSError as e:
         raise Refusal('out-unwritable', out=str(out), detail='%s: %s' % (type(e).__name__, e))
-    probe = host.run([ADB, 'devices'], timeout=COMMAND_CAP_S)
-    if probe.status != 0 or not listed(probe.stdout, a.serial):
+    control = CONTROLS[a.control](host, a)
+    try:
+        control.probe(password)
+    except Refusal:
         out.rmdir()  # ours and empty; a run that made no trial leaves nothing behind
-        if probe.status != 0:
-            raise Refusal('adb-unavailable', detail='timed out' if probe.timed_out else said(probe, password))
-        raise Refusal('device-not-found', serial=a.serial)
+        raise
 
     trials, stopped, index = [], 'completed', 0
     try:
         for index in range(1, a.cycles + 1):
-            rec = trial(host, a, password, index, out)
+            rec = trial(host, a, control, password, index, out)
             with open(out / 'cycles.ndjson', 'a') as f:
                 f.write(json.dumps(rec) + '\n')
             trials.append(rec)
@@ -236,23 +414,58 @@ def run(a, host):
 
     passed = sum(1 for t in trials if t['outcome'] == 'pass')
     failure = next((t for t in trials if t['outcome'] != 'pass'), None)
+    boots = list(dict.fromkeys(t['boot_id'] for t in trials if t['boot_id']))
     summary = {
         'type': 'summary', 'serial': a.serial, 'mode': a.mode, 'out': str(out),
+        'control': control.name, 'host': control.address, 'reboot_between_trials': control.reboots,
+        'trial_options': a.trial_options,
+        # True: every trial's record names the one boot. False: two records name different boots. None: not known.
+        'same_boot': False if len(boots) > 1 else True if trials and all(t['boot_id'] for t in trials) else None,
+        'boot_ids': boots,
         'cycles_requested': a.cycles, 'cycles_attempted': index, 'cycles_passed': passed,
         'pass': stopped == 'completed' and passed == a.cycles,
         'stopped': stopped, 'timed_out': stopped == 'timed_out',
         'first_failure': failure and {k: failure[k] for k in ('cycle', 'name', 'outcome', 'phase', 'detail',
                                                              'failed_checks', 'device_returned')},
         'trials': [{k: t[k] for k in ('cycle', 'name', 'outcome', 'estimated_suspended_s', 'time_to_drop_s',
-                                      'time_to_return_s')} for t in trials],
+                                      'time_to_return_s', 'time_to_verdict_s', 'boot_id')} for t in trials],
     }
     (out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     return summary
 
 
-def parse(argv):
+def trial_py_refuses(a):
+    """What this repository's trial.py says against the options after `--`, or None when it takes them.
+
+    Its own parser is asked, with the mode, alarm and observation this run will give it, so that an option it would
+    refuse costs a line on stderr here and not a trial that never writes a verdict on the board.
+    """
+    try:
+        spec = importlib.util.spec_from_file_location('eel_trial_py_for_cycle', str(TRIAL_PY))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception as e:
+        return 'they cannot be checked against %s: %s: %s' % (TRIAL_PY, type(e).__name__, e)
+    heard, argv = io.StringIO(), [a.mode, '--out', 'unused', '--alarm-s', str(a.alarm_s), '--observe-s',
+                                  str(a.observe_s), *a.trial_options]
+    try:
+        with contextlib.redirect_stderr(heard), contextlib.redirect_stdout(io.StringIO()):
+            module.parse(argv)
+    except SystemExit:  # argparse's refusal, and its --help, which is not an option of a trial
+        lines = heard.getvalue().strip().splitlines()
+        return lines[-1].partition('error: ')[2] or lines[-1] if lines else 'it would print its help and run no trial'
+    return None
+
+
+def parse(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    trial_options = []
+    if '--' in argv:  # split here and not by argparse, whose reading of `--` differs between Python versions
+        at = argv.index('--')
+        argv, trial_options = argv[:at], argv[at + 1:]
     # No abbreviations: `--password SECRET` would otherwise be read as --password-env and put a password in argv's place.
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False,
+                                epilog='Words after a bare `--` are options for trial.py, passed as they are.')
 
     def seconds(text):
         value = float(text)
@@ -261,7 +474,12 @@ def parse(argv):
         return value
 
     p.add_argument('mode', choices=['deep', 's2idle'])
-    p.add_argument('--serial', required=True, help='the board, as `adb devices` lists it; not a device path')
+    p.add_argument('--control', choices=sorted(CONTROLS), default='adb',
+                   help='adb: wait for the reboot that restores USB. ssh: through --ssh-script, no reboot (default adb)')
+    p.add_argument('--serial', help='the board, as `adb devices` lists it; not a device path. Required with adb; '
+                                    'with ssh it is optional and is passed to the script as UNOQ_SERIAL')
+    p.add_argument('--ssh-script', default=str(SSH_SCRIPT),
+                   help='run as SCRIPT COMMAND to run one command on the board (default: unoq-ssh.sh beside this file)')
     p.add_argument('--cycles', required=True, type=int, help='how many trials at most, 1 to %d' % MAX_CYCLES)
     p.add_argument('--out', required=True, help='new directory for this run; must not exist')
     p.add_argument('--trial-py', required=True, help="trial.py's path on the board")
@@ -273,13 +491,16 @@ def parse(argv):
                    help='from a trial\'s start command to its verdict; the run stops when it passes (default 300)')
     p.add_argument('--settle-s', type=seconds, default=10,
                    help='wait after a trial\'s record is in, the board being back, before the next starts (default 10)')
-    p.add_argument('--poll-s', type=seconds, default=2, help='interval between `adb devices` polls (default 2)')
+    p.add_argument('--poll-s', type=seconds, default=2, help='interval between polls of the control path (default 2)')
     p.add_argument('--alarm-s', type=int, default=20, help="trial.py's RTC alarm (default 20)")
     p.add_argument('--observe-s', type=int, default=30, help="trial.py's observation after the resume (default 30)")
     a = p.parse_args(argv)
+    a.trial_options = trial_options
     if not 1 <= a.cycles <= MAX_CYCLES:
         p.error('--cycles must be 1 to %d' % MAX_CYCLES)
-    if not a.serial or '/' in a.serial or a.serial != ''.join(a.serial.split()):
+    if a.serial is None and a.control == 'adb':
+        p.error('--control adb needs --serial')
+    if a.serial is not None and (not a.serial or '/' in a.serial or a.serial != ''.join(a.serial.split())):
         p.error('--serial is the adb serial, not a device path')
     if a.alarm_s < 5 or a.observe_s < 0:
         p.error('--alarm-s below 5 can fire before the suspend is entered, and --observe-s cannot be negative')
@@ -287,6 +508,14 @@ def parse(argv):
         p.error('--trial-timeout-s must exceed --alarm-s plus --observe-s, or no trial can finish inside it')
     if a.poll_s < 0.1:
         p.error('--poll-s below 0.1')
+    for word in trial_options:
+        flag = word.split('=', 1)[0]  # trial.py takes abbreviations, so any prefix of an option set here is one too
+        if len(flag) > 2 and any(owned.startswith(flag) for owned in OWNED):
+            p.error('after `--`: %s is an option this script sets itself (%s)' % (word, ', '.join(OWNED)))
+    if trial_options:
+        refused = trial_py_refuses(a)
+        if refused:
+            p.error('after `--`, trial.py refuses the options: ' + refused)
     return a
 
 

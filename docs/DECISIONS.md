@@ -1446,3 +1446,83 @@ mutations, and a hand run against a temporary file and a closed pipe on
 macOS (`docs/VALIDATION.md`). **The fake only**: neither changed script has
 run on the board, and no record shows the board refusing any write these two
 scripts make.
+
+## D42 — the orchestrator gets a second control path, SSH with no reboot, and passes trial options through (2026-11-17)
+
+Issue #61. `host/cycle.py` (D37) started `trial.py` with a fixed set of
+options, over adb, and waited for the reboot that restores USB (#27). On
+2026-11-16 SSH over Wi-Fi was shown to answer again after a resume, and
+`trial.py` gained options for the microcontroller (D39). A run of 100
+STM32-initiated wakes on one boot needed both, so it was driven by an ad hoc
+loop on the board (`mcuwake-loop.sh` in its record).
+
+**Decided, the path is chosen and never fallen back from.** `--control adb`
+is the default and is the path that has run on the board; its commands are
+unchanged. `--control ssh` is asked for by name. A run that cannot use the
+path it was given is refused before any trial, and a trial that loses it
+ends the run `timed_out`. Neither path is tried in place of the other: that
+is REQ-012's rule, that nothing is substituted for what was asked.
+
+**Decided, SSH goes through `unoq-ssh.sh`, and the address is held.** The
+script already finds the board (`UNOQ_HOST`, adb, the remembered address) and
+pins its host key, so `cycle.py` runs it and has no ssh options of its own.
+The script's lookup can give a different answer once USB is lost, so it runs
+once: the first command asks the board for `$SSH_CONNECTION`, and every later
+command is given the address in it as `UNOQ_HOST`, or the operator's
+`UNOQ_HOST` when one is set. A board that does not say where it was reached
+is refused (`ssh-address-unknown`). `--serial` is optional here and is passed
+as `UNOQ_SERIAL`, the name the script keeps the key and the address under.
+The script itself is not changed.
+
+**Decided, an SSH trial is started detached and polled.** The start command
+is the adb one without `--reboot-if-usb-lost`: `systemd-run` returns at once
+and the trial does not depend on the session, which a suspend may end. The
+run then asks for `trial.ndjson` every `--poll-s` until it holds a verdict.
+An `ssh` that reaches nothing (exit status 255) is the board asleep or gone,
+and an answer with no verdict is a trial still running; neither ends the
+wait, and the time limit ends both. There is no "left" and "returned" to
+time on this path, so those two fields are null and `time_to_verdict_s` is
+reported instead. `device_returned` is whether the last poll was answered,
+which tells a board that is gone from a trial that hung.
+
+**Decided, the record is copied as a tar stream, and only plain files are
+taken.** `scp` would need the script's host-key and user options a second
+time. `tar -C <parent> -cf - <name>` goes through the same script and is
+unpacked in Python: a member that is not a plain file or a directory inside
+the trial's directory fails the copy, with nothing written for it. The verdict is read
+from the copy, as over adb, not from the poll that saw it.
+
+**Decided, options after `--` are passed unchanged and checked first.** They
+follow the options `cycle.py` sets. `--out`, `--alarm-s`, `--observe-s` and
+`--reboot-if-usb-lost`, in any spelling `trial.py`'s parser would take, are
+refused among them: `cycle.py`'s time limit and trial names depend on the
+values it gave. The rest are put to the parser of the repository's
+`target/trial.py`, with the mode, alarm and observation the run will use, so
+that a bad option is a line on stderr and not a trial that writes no verdict
+and costs its whole time limit. With no options that file is not read, and
+the command is the one that has run on the board. The split at `--` is made
+by hand because argparse's reading of it differs between Python versions.
+
+**Decided, whether the trials shared a boot is read, not assumed.** Each
+trial's boot ID is taken from the before-record in its copied
+`suspend.json`. `same_boot` is true when every trial has one and they are
+one, false when two differ, and null when it cannot be said, for example
+after a trial that stopped before the suspend. `reboot_between_trials` says
+only what the trials were told. A boot that changes during an SSH run is
+reported and does not stop it; `trial.py`'s own `same_boot` check covers a
+reboot inside a trial.
+
+**Not decided here.** Whether SSH becomes the required control path stays an
+open decision in `SPEC.md`. The password is still needed on both paths.
+
+**Candidates, none measured.** That `sudo -S` reads the password from an SSH
+session with no terminal on this image; that the detached trial survives the
+session; that `SSH_CONNECTION` is set as OpenSSH documents it; that the
+`arduino` user can read what `trial.py` writes as root; that the board's
+`tar` writes nothing but the directory and its files; and the 2 s poll, the
+10 s settling time and the 30 s given to one command.
+
+**Evidence and its limit.** 48 tests against a fake command runner and a
+stand-in script, and 60 single mutations each of which fails the suite
+(`docs/VALIDATION.md`). **Nothing here has run on the board, and no ssh
+command was run**: the one unit on the bench was in another session's hands.

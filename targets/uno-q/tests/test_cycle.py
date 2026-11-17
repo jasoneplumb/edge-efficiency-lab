@@ -50,7 +50,7 @@ class FakeHost(cycle.Host):
     def step(self, index):
         base = dict(drop_after=25.0, return_after=70.0, drops=True, returns=True, start_status=0, start_says='',
                     start_hangs=False, pull_status=0, pull_hangs=False, record='verdict', verdict=verdict(),
-                    devices_fail=False, devices_cost=0.0, interrupt=False)
+                    devices_fail=False, devices_cost=0.0, interrupt=False, boot_id='boot-%03d' % (index + 1))
         if index < len(self.script):
             base.update(self.script[index])
         return base
@@ -117,6 +117,8 @@ class FakeHost(cycle.Host):
         if step['record'] == 'verdict':
             lines = [json.dumps({'type': 'start'}), json.dumps(step['verdict']), json.dumps({'type': 'reboot'})]
             (local / 'trial.ndjson').write_text('\n'.join(lines) + '\n')
+            if step['boot_id']:  # as suspend.py's before-record names the boot; each trial here ends in a reboot
+                (local / 'suspend.json').write_text(json.dumps({'phase': 'before', 'boot_id': step['boot_id']}) + '\n')
         elif step['record'] == 'no-verdict':
             (local / 'trial.ndjson').write_text(json.dumps({'type': 'start'}) + '\nTraceback (most recent call\n[1]\n')
         return cycle.Result(0, '1 file pulled.\n')

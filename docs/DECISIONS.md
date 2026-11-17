@@ -1582,3 +1582,66 @@ records, and 18 single mutations each of which fails them
 on the bench was in another session's hands, and no trial has been run with
 the new tolerance.
 
+## D44 — an address remembered without a serial serves a call that names the board (2026-11-17)
+
+Issue #67. `unoq-ssh.sh` keeps the board's address and host key under
+`UNOQ_SERIAL`, or under `default` when it is not set. `cycle.py --control ssh
+--serial S` passes the serial (D42), so on 2026-11-17 it looked under `S`,
+found nothing, could not ask adb because the USB port was down (#27), and was
+refused, while the address sat under `default` from the script's use on its
+own. One board had two memories.
+
+**Decided, the entry kept without a serial is the fallback, and only that
+one.** With `UNOQ_SERIAL` set, the order is `UNOQ_HOST`, adb, the entry under
+the serial, then the entry under `default`. The script says on stderr that it
+did so and which address it took. An entry under some other serial is never
+used: that is another board by its own name.
+
+**Decided, an entry records the serial it was read from.** A read over adb
+writes the address and, on a second line, `UNOQ_SERIAL` or what
+`adb get-serialno` answered. With that line the `default` entry is used only
+for the serial it names, and a call for another serial is refused and told
+why. An entry written before this has one line; it is used, and the script
+says that it does not say which board it was read from. That is the case on
+the bench today, and refusing it would leave the defect as it was until the
+next read over adb. The risk is the one the remembered address always had: a
+DHCP address may belong to something else by now.
+
+**Decided, the host key stays under the name asked for.** Only the address is
+borrowed. `cycle.py` holds the address for the run by setting `UNOQ_HOST`,
+which skips the lookup, so a key name that followed the entry would differ
+between a run's first command and the rest. The first contact under a serial
+therefore records whichever key answers, as a first contact under any name
+does; the key recorded under `default` is not consulted for it.
+
+**Decided, nothing is copied.** The fallback does not write an entry under
+the serial. Only a read from the board over adb is remembered, as before.
+
+**Decided, the refusal leads with the variable.** It says to set `UNOQ_HOST`
+before anything else, so the 400 characters `cycle.py` keeps of it hold that,
+then names the entry it looked for and, when the `default` entry was for
+another board, that. Without `UNOQ_SERIAL` it names the serials that have an
+entry and does not choose one.
+
+**Decided, `cycle.py` repeats the script's stderr from the lookup.** It
+captured and dropped it, so the announcement above, and the older one for a
+remembered address, reached nobody in a run. It goes to stderr once, with the
+password removed and cut at the same length as a record's detail. It is a
+hint: stdout is still the one JSON object, and no record carries it. The
+script ends by exec'ing `ssh`, so what that `ssh` writes to stderr on the
+same command is in the same stream and is passed on with it, unlabelled:
+`cycle.py` does not tell the two apart, and a line beginning `unoq-ssh:` is
+the script's.
+
+**Rejected: writing one entry under both names at each adb read.** It serves
+only reads made after the change, and leaves two entries to go stale apart.
+
+**Candidates, none measured.** That `adb get-serialno` prints the serial
+alone on one line, and `unknown` or an error when it has none; and the
+one-line form of `ip -4 -o addr show wlan0` as the stand-in prints it.
+
+**Evidence and its limit.** 25 tests, the script run by `/bin/sh` against
+stand-in programs named `adb` and `ssh`, and 29 single mutations
+(`docs/VALIDATION.md`). **The changed script has not run against the board, a
+real adb or a real ssh**: the one unit on the bench was in another session's
+hands.

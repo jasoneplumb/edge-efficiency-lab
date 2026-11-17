@@ -25,6 +25,10 @@ Two control paths, --control (issue #61):
                    No reboot: the run polls the trial's record until it holds a
                    verdict, then copies the directory as a tar stream. --serial is
                    optional and names the board's host key, as UNOQ_SERIAL does.
+                   What that first command writes to stderr is repeated on this
+                   script's stderr, once: the script's own line about which
+                   remembered address it used (issue #67), and whatever the
+                   ssh it runs says of its own, which arrive on one stream.
 
 Words after a bare `--` are options for trial.py, passed as they are after the
 ones this script sets (--out, --alarm-s, --observe-s and, over adb,
@@ -111,6 +115,10 @@ class Host:
 
     def env(self, name):
         return os.environ.get(name)
+
+    def note(self, text):
+        """A line for the operator, on stderr: stdout is the one JSON object and nothing else."""
+        print(text, file=sys.stderr, flush=True)
 
 
 class Refusal(Exception):
@@ -271,6 +279,8 @@ class Ssh:
         r = self.shell('echo "$SSH_CONNECTION"', timeout=COMMAND_CAP_S)
         if r.status != 0:
             raise Refusal('ssh-unavailable', detail='timed out' if r.timed_out else said(r, password))
+        if r.stderr.strip():  # which remembered address the script chose (#67), and anything its ssh said: one stream
+            self.host.note(r.stderr.strip().replace(password, REDACTED)[:CHARS_KEPT])
         words = r.stdout.split()  # client address and port, then the board's: what sshd says it was reached at
         address = self.host.env('UNOQ_HOST') or (words[2] if len(words) == 4 else None)
         if not address:

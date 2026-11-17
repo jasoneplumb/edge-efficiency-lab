@@ -55,12 +55,16 @@ def tar_of(name, files, extra=()):
 class FakeSsh(cycle.Host):
     """A board reached through unoq-ssh.sh. `script[i]` changes what cycle i+1 does; cycles beyond it behave."""
 
-    def __init__(self, script=(), *, environ=None, probe_status=0, probe_says=None, clock_moves=True):
+    def __init__(self, script=(), *, environ=None, probe_status=0, probe_says=None, probe_stderr='', clock_moves=True):
         self.script = list(script)
         self.environ = {'UNOQ_SUDO': PASSWORD} if environ is None else environ
         self.probe_status, self.clock_moves = probe_status, clock_moves
         self.probe_says = '%s 50000 %s 22\n' % (CLIENT, BOARD) if probe_says is None else probe_says
         self.t, self.calls, self.slept, self.started_at, self.remote = 1000.0, [], [], [], {}
+        self.probe_stderr, self.notes = probe_stderr, []
+
+    def note(self, text):
+        self.notes.append(text)
 
     def step(self, index):
         base = dict(quiet_from=1.0, quiet_until=22.0, verdict_after=26.0, answers_again=True, start_status=0,
@@ -119,7 +123,7 @@ class FakeSsh(cycle.Host):
                 return cycle.Result(None, stderr='FileNotFoundError: no such script')
             if self.probe_status != 0:
                 return cycle.Result(self.probe_status, '', 'unoq-ssh: no address for the board.')
-            return cycle.Result(0, self.probe_says)
+            return cycle.Result(0, self.probe_says, self.probe_stderr)
         if command.startswith('sudo '):
             step = self.step(len(self.started_at))
             self.started_at.append(self.t)
@@ -228,6 +232,24 @@ class ACompletedRunOverSsh(SshTest):
         self.assertEqual(host.calls[0]['env'], {'UNOQ_SERIAL': SERIAL})
         for c in host.calls[1:]:
             self.assertEqual(c['env'], {'UNOQ_SERIAL': SERIAL, 'UNOQ_HOST': BOARD})
+
+    def test_what_the_script_says_while_finding_the_board_is_passed_on_once_and_is_not_in_the_summary(self):
+        said = 'unoq-ssh: nothing is remembered under UNOQ_SERIAL=%s; using the address %s' % (SERIAL, BOARD)
+        host = FakeSsh(probe_stderr=said + '\n')
+        status, summary = self.go(host, cycles=2)  # go() has asserted that stdout is still the one JSON object
+        self.assertEqual((status, host.notes), (0, [said]))
+        self.assertNotIn('nothing is remembered', self.everything_written(summary))
+        quiet = FakeSsh()
+        self.out = self.out.parent / 'quiet'
+        self.go(quiet, cycles=1)
+        self.assertEqual(quiet.notes, [])
+
+    def test_a_note_never_carries_the_password_and_is_never_long(self):
+        host = FakeSsh(probe_stderr='warning: %s %s\n' % (PASSWORD, 'x' * 2000))
+        self.go(host, cycles=1)
+        self.assertEqual(len(host.notes), 1)
+        self.assertNotIn('correct horse', host.notes[0])
+        self.assertLessEqual(len(host.notes[0]), cycle.CHARS_KEPT)
 
     def test_each_record_is_copied_whole_into_its_own_new_directory(self):
         self.go(FakeSsh(), cycles=3)

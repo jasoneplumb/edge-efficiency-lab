@@ -49,6 +49,8 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 - `docs/VALIDATION.md` and `targets/uno-q/trials/`: `cycle.py` over SSH on the board, 10 of 10; s2idle suspends of ten minutes and an hour that ran to their alarms; an STM32 wake two minutes into a suspend; and the STM32's clock and Linux's parting by about 0.1%, which of them is off not established (#66). No power figure
 - Issues #66 and #67, filed, not done: a clock tolerance that scales with the interval, and one remembered address per board
 
+- `docs/VALIDATION.md` and `targets/uno-q/trials/`: the scaled clock tolerance (#66) and the remembered-address fallback (#67) run on the board: a ten-minute trial passes with the default tolerance, and `cycle.py --control ssh --serial` runs with no `UNOQ_HOST`
+
 ### Fixed
 - `targets/uno-q/host/analyze.py`: a `parse_error` record is placed between the timed records written before and after it and counted only in windows that span overlaps. One corrupt line anywhere in a trace used to make `valid_energy` false for every window (#3)
 - `targets/uno-q/host/capture.py`: a lost recorder ends the capture at once with exit status 1, where it used to stop recording and wait for the operator's next line. Every capture now ends with a `capture_end` record naming the reason, so a trace without one is known to be truncated (SPEC REQ-016, D27). The first change to an imported file. Tested against a fake serial module and, by hand, pyserial 3.5 on a pseudo-terminal; not against a Pico (#4)

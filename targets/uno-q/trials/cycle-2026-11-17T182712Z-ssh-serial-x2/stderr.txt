@@ -1,0 +1,1 @@
+unoq-ssh: nothing is remembered under UNOQ_SERIAL=2707241677; using the address 192.168.1.212 remembered without UNOQ_SERIAL, in an entry that does not say which board it was read from (set UNOQ_HOST if it is another board's, or the board has moved)

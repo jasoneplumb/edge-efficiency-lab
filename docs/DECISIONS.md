@@ -1727,3 +1727,101 @@ which is read from `trial.py` and from the one observation on the issue.
 single mutations, each of which fails the suite (`docs/VALIDATION.md`).
 **Nothing here has run on the board, and no adb command was run**: the one
 unit on the bench was in another session's hands.
+
+## D46 — the BugHopper's console and control outputs become two host tools, safe by construction (2026-11-18)
+
+Issue #77. On 2026-11-17/18 a BugHopper on JCTL gave the bench a serial
+console and host control of three board lines, through scratch scripts
+committed as records (`trials/image-survey-2026-11-18/tools/`): `conlog.py`
+recorded the console, `cbus.py` drove the outputs by mask, `eeprom.py` read the
+adapter's configuration. They worked, and they are not tools: `cbus.py set 5`
+holds the board's power switch off until someone remembers to release it,
+`cbus.py pulse 1` drives a line whose effect is not known, the serial number is
+a constant in each, and `conlog.py`'s trace ends without a reason when it is
+killed, which is how the survey ended it.
+
+**Decided, two tools, not one.** `host/console.py` records; `host/bughopper.py`
+drives. A recorder runs for minutes in the background and a control action
+lasts two seconds; they share the adapter and nothing else, and the measured
+fact that the outputs can be driven while the serial driver is attached is
+what lets them run side by side.
+
+**Decided, the adapter is named by its USB serial number, from an option or
+`BUGHOPPER_SERIAL`, and never by a device path** (D12's rule). The recorder
+finds the port in pyserial's list of the host's ports by that number and
+FTDI's FT-X IDs, `0403:6015`; the control tool finds the USB device the same
+way through pyusb. Neither opens or sends anything to another device, which on
+this bench includes a second USB serial adapter. Two matches are refused, not
+chosen between.
+
+**Decided, the recorder opens the port as the scratch recorder did, and keeps
+what it has.** 115200, raw, `CLOCAL` and `CREAD` set, `HUPCL` cleared, no
+modem-control call of its own. One change: the settings are applied with
+`TCSANOW` and not `tty.setraw`'s default `TCSAFLUSH`, which discards input
+already received. The trace follows `host/capture.py`'s rules where they
+apply: a host monotonic stamp on every record, a reason on every ending
+(REQ-016), the operator's endings drained (REQ-020), the cut line kept
+(REQ-021), a structured refusal (REQ-022). What differs is what a console is: a
+line is text, not a record from a recorder, so there is no `parse_error`; bytes
+that are not UTF-8 are kept in hex; and a login prompt never ends in a newline,
+so bytes followed by a quiet half-second are written as a `partial` line where
+`capture.py` would hold them. A SIGTERM is an ending of its own,
+`terminated`, because the survey stopped its recorder with `kill`. What the
+recorder sends is written to the trace as typed, so it is not a way to type a
+password, and no option makes it one.
+
+**Decided, the control tool has named actions and no masks.** `power-cycle`
+pulses CBUS2 for the 1.5 s that was measured, with no option to change it.
+`vol-down-pulse` takes `--ms` from 50 to 500, default 200, the length
+measured; 500 is a bound, not a length shown safe, since whether a long low on
+VOL_DOWN resets the board is #18's question. `forced-boot hold|release`,
+`release` and `status` complete the set. CBUS1, expected to be `PM_RESIN_N`,
+did nothing visible in three pulses and has no name: `raw-pulse --cbus N --ms
+N --unverified` reaches it, or any output, and the flag is required.
+
+**Decided, every action ends released unless it is a hold, on every ending.**
+Each write sets all four outputs, so there is no state for one action to leave
+behind for another. The last write of an action is made in a `finally` with
+SIGINT and SIGTERM ignored while it is made, so Ctrl-C, a SIGTERM, a failed
+transfer or a defect during a pulse still releases the line. A release that
+itself fails is reported as `released` false and exit status 1. The outputs
+are read back after every action and must match what was driven.
+
+**Decided, a held forced boot is never carried into a power cycle by
+accident.** While CBUS0 reads back held, every action but a release, a hold
+and a power cycle asked for with `--into-flashing-mode` is refused. That flag
+holds CBUS0 before the power pulse and leaves it held, which is how the survey
+put the board into flashing mode. The tool flashes nothing, and image flashing
+stays out of the repository: `survey.sh` is a record.
+
+**Decided, the EEPROM is checked before any write.** All four CBUS pins must
+be in I/O mode, because every write drives all four. The bench's adapter's
+EEPROM, as `eeprom.py` printed it, is the fixture the tests read their
+adapter's from.
+
+**Decided, neither tool needs its USB library to load.** pyusb is new and is
+imported only when an action runs; pyserial only when the ports are listed. CI
+has neither. A missing one is a refusal.
+
+**Rejected: an output's state remembered in a file between runs.** The
+adapter itself holds the outputs between runs and reads them back; a file
+could disagree with it.
+
+**Rejected, for now: logging in and running commands over the console.**
+`concmd.py` did it with a password from an environment variable. A tool that
+types a password into a channel this lab records needs its own decision, and
+is filed as a follow-up with a host-driven VOL_DOWN wake in `cycle.py` (#83).
+
+**Candidates, none measured by these tools.** That pyserial lists the
+BugHopper once, as `/dev/cu.usbserial-DP040T7C`, on macOS; that pyusb reads
+its serial number without privileges; that the pin byte's low nibble reads
+back the levels driven (the scratch tools printed `0xf0` released and `0xf1`
+held, and `0xe0` once, so the high nibble is not checked); what that byte
+reads before any bit mode has been set since the adapter was plugged in; the
+half-second quiet time and the 4096-byte line bound; the one-second drain.
+
+**Evidence and its limit.** Tests against a fake FT230X at the level of the
+control transfer and a fake port on a fake clock, one class against a
+pseudo-terminal, and single mutations (`docs/VALIDATION.md`). **Neither tool
+has run against the BugHopper, its driver or the board**: the operator's
+session was using them.

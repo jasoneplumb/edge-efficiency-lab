@@ -1,1 +1,5 @@
 pyserial>=3.5,<4
+# host/bughopper.py only, for the BugHopper's CBUS outputs by USB control transfer (issue #77). It needs a libusb
+# it can load (on macOS, Homebrew's `libusb`). Not installed in CI: the tests stand in for it. The version the
+# scratch tools ran with on the bench was not recorded.
+pyusb>=1.2,<2

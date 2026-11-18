@@ -1645,3 +1645,85 @@ stand-in programs named `adb` and `ssh`, and 29 single mutations
 (`docs/VALIDATION.md`). **The changed script has not run against the board, a
 real adb or a real ssh**: the one unit on the bench was in another session's
 hands.
+
+## D45 — over adb, a verdict read from a board that never left ends the wait (2026-11-18)
+
+Issue #79. Over adb `host/cycle.py` (D37) waited for the board to leave
+`adb devices`, because a suspend loses the USB port (#27), and for the
+trial's reboot to bring it back. A trial that stops before the suspend
+(REQ-028: a probe that cannot be read, an arm that is refused) writes its
+verdict, finds the USB controller still `configured` and does not reboot. The
+board never leaves, so the run waited the whole time limit and reported
+`timed_out` at `wait_drop` with no reason. Seen on 2026-11-17 on image
+`20260528-558`: five minutes for a trial that had ended in a second.
+
+**Decided, the signal is the verdict in the record.** While adb lists the
+board, each poll also runs `adb -s <serial> shell 'cat <dir>/trial.ndjson'`.
+A record that holds a verdict and no `reboot` record is a trial that is over
+on a board that is staying: the directory is pulled and the verdict read from
+the copy, as for any trial. This is what the SSH path has done since D42,
+with the same request.
+
+**Decided, not the unit's state.** The issue offered either. `systemd-run`
+picks the unit's name and `cycle.py` does not read it; naming the unit would
+change the start command, which is the one that has run on the board, with
+no board to try the change on. So a trial whose unit exits with **no**
+verdict still waits the limit, as it does over SSH (#81).
+
+**Decided, only a board that adb lists is asked.** When `adb devices` gives
+no answer the record is not asked for: that is adb failing, and it is
+neither the board leaving nor a reason to believe the next command. A
+request that exits non-zero, does not return or holds no verdict is a trial
+still running, and is not an error. The time limit still ends a trial that
+neither leaves nor gives a verdict, with the same `timed_out` at
+`wait_drop`.
+
+**Decided, a `reboot` record means the board is about to leave.** `trial.py`
+writes it after the verdict when it is going to reboot. A record that holds
+one does not end the wait; the drop and the return are waited for as before.
+
+**Decided, the verdict is the trial's, and is not second-guessed.** A verdict
+read this way that passes is a pass, and the run goes on to the next trial
+on the same boot. The orchestrator adds no check of its own that the port
+was lost: REQ-017's checks are the wrapper's. No such trial has been seen on
+this board, where every suspend has lost the port.
+
+**Decided, what the record of such a trial says.** `time_to_verdict_s`, the
+field the SSH path already has, and null for `time_to_drop_s` and
+`time_to_return_s`. `device_returned` stays null: it did not return, it never
+left.
+
+**Decided, the reason goes in `detail`, on both paths.** A trial that stopped
+before the suspend fails most of its checks, and the one sentence that says why
+is the verdict's `stopped_before_suspend`. `detail` of a `verdict_fail` was
+the wrapper's `error` or null; it is now the `error` when there is one and
+otherwise that sentence. The verdict is read by one function for both paths,
+so the SSH path gains it too.
+
+**Decided, the SSH path's loop is not touched.** It has run on the board and
+this issue is not about it. The adb path's two waits now share one bounded
+loop, `polls()`, and `wait()` loses its `want` parameter, which had one
+value left.
+
+**The cost, stated.** One more adb command per poll until the board leaves.
+A drop is therefore seen later than before by the time that command takes,
+and by up to the 30 s one command is given if it does not return, so
+`time_to_drop_s` is not comparable with the runs of 2026-11-16 to that
+extent. What the command costs on the board is not measured.
+
+**Not closed.** `trial.py` writes the verdict, syncs, prints, and only then
+writes `reboot`. A request that reads the record in between sees a trial
+that is over and staying, and the run would pull from a board about to
+reboot. It needs adb to answer while the USB controller reads other than
+`configured`, which no record shows.
+
+**Candidates, none measured.** That `adb shell cat` can read a record
+`trial.py` wrote as root; that `adb shell` returns `cat`'s exit status and
+adds nothing to its output; that a request in flight when the port is lost
+ends promptly; and that a stopped trial leaves the controller `configured`,
+which is read from `trial.py` and from the one observation on the issue.
+
+**Evidence and its limit.** 21 tests against the fake command runner and 33
+single mutations, each of which fails the suite (`docs/VALIDATION.md`).
+**Nothing here has run on the board, and no adb command was run**: the one
+unit on the bench was in another session's hands.

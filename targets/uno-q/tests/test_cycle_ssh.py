@@ -26,7 +26,7 @@ import tarfile
 import tempfile
 import unittest
 
-from test_cycle import CYCLE, PASSWORD, SERIAL, CycleTest, FakeHost, cycle, verdict
+from test_cycle import CYCLE, PASSWORD, SERIAL, WHY_STOPPED, CycleTest, FakeHost, cycle, stopped, verdict
 
 BOARD = '192.0.2.77'
 CLIENT = '192.0.2.10'
@@ -367,6 +367,11 @@ class StopConditionsOverSsh(SshTest):
         summary, _ = self.stopped_at_two({'verdict': failed})
         self.assertEqual((summary['stopped'], summary['first_failure']['failed_checks']), ('verdict_fail', ['mcu_fired_once']))
         self.assertTrue((self.out / self.lines()[1]['dir'] / 'trial.ndjson').is_file())  # the failed record is kept
+
+    def test_a_trial_that_stopped_before_the_suspend_says_why_on_this_path_too(self):
+        summary, _ = self.stopped_at_two({'verdict': stopped()})  # issue #79: the verdict's reading is one for both paths
+        self.assertEqual((summary['stopped'], summary['first_failure']['detail']), ('verdict_fail', WHY_STOPPED))
+        self.assertIn('rpc_probe_before', summary['first_failure']['failed_checks'])
 
     def test_the_board_does_not_answer_again(self):
         summary, host = self.stopped_at_two({'answers_again': False}, extra=['--trial-timeout-s', '120'])

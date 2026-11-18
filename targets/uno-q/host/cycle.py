@@ -18,7 +18,11 @@ Two control paths, --control (issue #61):
     adb (default)  the board is named by --serial. A suspend loses the USB port
                    (issue #27), so the trial is told to reboot, and the run waits
                    for the board to leave adb and to come back before `adb pull`.
-                   Every trial is on a boot of its own.
+                   Every trial that suspends is on a boot of its own. A trial
+                   that stops before the suspend never leaves adb: while the
+                   board is still listed its record is asked for at each poll,
+                   and one that holds a verdict and no `reboot` record is pulled
+                   and judged then, not at the time limit (issue #79).
     ssh            every command goes through unoq-ssh.sh beside this file, which
                    finds the board from UNOQ_HOST, adb or the address it remembers.
                    The address is found once, at the start, and held for the run.
@@ -148,19 +152,27 @@ def present(host, serial, timeout):
     return listed(r.stdout, serial) if r.status == 0 else None
 
 
-def wait(host, serial, want, deadline, poll_s):
-    """Poll until the board's presence is `want`; the clock reading when it was, or None at the deadline.
+def polls(host, deadline, poll_s):
+    """The time left, before each poll, until the deadline; the interval is slept between one poll and the next.
 
     Bounded twice, by the clock and by a count of polls, so a clock that stands still cannot make it run for ever.
-    An `adb devices` that fails is neither answer.
     """
     for _ in range(int(math.ceil(max(deadline - host.now(), 0) / poll_s)) + 1):
         left = deadline - host.now()
         if left <= 0:
-            return None
-        if present(host, serial, min(left, COMMAND_CAP_S)) is want:
-            return host.now()
+            return
+        yield left
         host.sleep(max(min(poll_s, deadline - host.now()), 0))
+
+
+def wait(host, serial, deadline, poll_s):
+    """Poll until adb lists the board; the clock reading when it did, or None at the deadline.
+
+    Bounded as polls() is. An `adb devices` that fails is not the board being there.
+    """
+    for left in polls(host, deadline, poll_s):
+        if present(host, serial, min(left, COMMAND_CAP_S)):
+            return host.now()
     return None
 
 
@@ -191,6 +203,12 @@ def verdict_in(text):
 
 def verdict_of(path):
     return verdict_in(read(path))
+
+
+def over_and_staying(text):
+    """Whether a record says its trial is over and its board is not about to leave: a verdict, and no `reboot` record."""
+    types = [r.get('type') for r in objects(text)]
+    return 'verdict' in types and 'reboot' not in types
 
 
 def boot_of(path):
@@ -241,18 +259,43 @@ class Adb:
     def shell(self, command, stdin=None, timeout=None):
         return self.host.run([ADB, '-s', self.serial, 'shell', command], stdin=stdin, timeout=timeout)
 
-    def collect(self, a, rec, password, started, deadline, remote, local):
-        """Wait for the board to leave adb and to return, then pull. None, or the (outcome, phase, detail) it ended on."""
-        dropped = wait(self.host, self.serial, False, deadline, a.poll_s)
-        if dropped is None:
-            return 'timed_out', 'wait_drop', None
-        rec['time_to_drop_s'] = round(dropped - started, 3)
+    def left_or_over(self, a, deadline, remote):
+        """Poll until the board leaves adb, or its trial is over and it is staying. (which, when); (None, None) at the deadline.
 
-        back = wait(self.host, self.serial, True, deadline, a.poll_s)
-        rec['device_returned'] = back is not None
-        if back is None:
-            return 'timed_out', 'wait_return', None
-        rec['time_to_return_s'] = round(back - started, 3)
+        `which` is True for a board that left. It is False for one still listed whose record, asked for through
+        `adb shell` as the SSH path asks for it, holds a verdict and no `reboot` record: a trial that stops before the
+        suspend never loses the port (#79). A request that fails, does not return or holds no verdict is a trial
+        still running, and one that says it is rebooting is a board about to leave; neither ends the wait.
+        """
+        record = 'cat ' + shlex.quote(remote + '/trial.ndjson')
+        for left in polls(self.host, deadline, a.poll_s):
+            listed_now = present(self.host, self.serial, min(left, COMMAND_CAP_S))
+            if listed_now is False:
+                return True, self.host.now()
+            left = deadline - self.host.now()
+            if listed_now and left > 0:  # not when adb gave no answer: there is then nobody to ask
+                r = self.shell(record, timeout=min(left, COMMAND_CAP_S))
+                if r.status == 0 and over_and_staying(r.stdout):
+                    return False, self.host.now()
+        return None, None
+
+    def collect(self, a, rec, password, started, deadline, remote, local):
+        """Wait for the board to leave adb and to return, then pull. None, or the (outcome, phase, detail) it ended on.
+
+        A board whose trial ended without it leaving is pulled as soon as that is seen, with no return to wait for.
+        """
+        left_adb, when = self.left_or_over(a, deadline, remote)
+        if when is None:
+            return 'timed_out', 'wait_drop', None
+        if left_adb:
+            rec['time_to_drop_s'] = round(when - started, 3)
+            back = wait(self.host, self.serial, deadline, a.poll_s)
+            rec['device_returned'] = back is not None
+            if back is None:
+                return 'timed_out', 'wait_return', None
+            rec['time_to_return_s'] = round(back - started, 3)
+        else:
+            rec['time_to_verdict_s'] = round(when - started, 3)  # the board never left: no drop and no return to time
 
         left = deadline - self.host.now()
         if left <= 0:
@@ -384,7 +427,9 @@ def trial(host, a, control, password, index, out):
     if verdict.get('pass') is not True:
         checks = verdict.get('checks')
         rec['failed_checks'] = sorted(k for k, ok in checks.items() if ok is not True) if isinstance(checks, dict) else None
-        return end('verdict_fail', 'verdict', verdict.get('error') if isinstance(verdict.get('error'), str) else None)
+        # The wrapper's own error, or why the trial stopped before the suspend; trial.py sets one of them at most.
+        why = (verdict.get(k) for k in ('error', 'stopped_before_suspend'))
+        return end('verdict_fail', 'verdict', next((w for w in why if isinstance(w, str)), None))
     return end('pass')
 
 

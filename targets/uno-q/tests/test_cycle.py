@@ -8,6 +8,12 @@ clock moves only when the run sleeps or runs a command. The figures in it
 (25 s to drop, 70 s to return, 18.2 s suspended) are made up. What the UNO Q
 does is in docs/VALIDATION.md; that `adb shell` hands its stdin to `sudo -S`
 on the board is not shown by a fake.
+
+Since issue #79 the fake also answers `adb shell 'cat <dir>/trial.ndjson'`
+with the trial's record as it stands, and can be a board whose trial stops
+before the suspend and so never leaves USB. The second at which it stops and
+the reason it gives are made up; the reason follows trial.py's wording and
+was not copied from a record, because no record of such a trial was kept.
 """
 import contextlib
 import importlib.util
@@ -37,8 +43,25 @@ def verdict(passed=True, failed=(), suspended_s=18.2):
             'estimated_suspended_s': suspended_s}
 
 
+WHY_STOPPED = 'rpc probe before the suspend: remote-error: method eel_state not available'
+
+
+def stopped(why=WHY_STOPPED):
+    """The verdict of a trial that stopped before the suspend, as trial.py judges one: no suspend, so no after-record."""
+    v = verdict(False, failed=CHECKS[2:], suspended_s=None)
+    v['checks'].update(rpc_probe_before=False, rpc_probe_after=False, rpc_clock_not_backwards=False,
+                       rpc_clock_advanced=False)
+    v['stopped_before_suspend'] = why
+    return v
+
+
 class FakeHost(cycle.Host):
-    """A board on adb. `script[i]` changes what cycle i+1 does; cycles beyond the script behave."""
+    """A board on adb. `script[i]` changes what cycle i+1 does; cycles beyond the script behave.
+
+    A trial that suspends has its verdict and its `reboot` record written while the board is off USB. One with
+    `stops_after` has its verdict that many seconds after the start command, with no suspend.json, and a `reboot`
+    record only with `says_reboot`; whether its board leaves USB is still `drops`.
+    """
 
     def __init__(self, script=(), *, environ=None, listed_as='device', adb_status=0, clock_moves=True):
         self.script = list(script)
@@ -50,7 +73,9 @@ class FakeHost(cycle.Host):
     def step(self, index):
         base = dict(drop_after=25.0, return_after=70.0, drops=True, returns=True, start_status=0, start_says='',
                     start_hangs=False, pull_status=0, pull_hangs=False, record='verdict', verdict=verdict(),
-                    devices_fail=False, devices_cost=0.0, interrupt=False, boot_id='boot-%03d' % (index + 1))
+                    devices_fail=False, devices_cost=0.0, interrupt=False, boot_id='boot-%03d' % (index + 1),
+                    stops_after=None, says_reboot=False, record_status=0, record_hangs=False, record_cost=0.0,
+                    devices_fail_from=None)
         if index < len(self.script):
             base.update(self.script[index])
         return base
@@ -72,6 +97,33 @@ class FakeHost(cycle.Host):
     def on_usb(self):
         return self.gone_from is None or not self.gone_from <= self.t < self.back_at
 
+    def record(self, step):
+        """trial.ndjson on the board now, as records: the verdict once the trial is over, then `reboot` if it reboots."""
+        since = self.t - step['at']
+        if step['stops_after'] is not None:
+            over, reboots = since >= step['stops_after'], step['says_reboot']
+        else:
+            over, reboots = step['drops'] and since >= step['drop_after'], True
+        return [{'type': 'start'}] + ([step['verdict']] + [{'type': 'reboot'}] * reboots if over else [])
+
+    def asked_for_the_record(self, command, timeout):
+        """`cat <dir>/trial.ndjson` through `adb shell`: what the board holds now, if it is on USB to be asked."""
+        words = shlex.split(command)
+        assert words[0] == 'cat' and len(words) == 2 and words[1].endswith('/trial.ndjson'), command
+        step = self.remote[words[1][:-len('/trial.ndjson')]]
+        if not self.on_usb():
+            return cycle.Result(1, '', "adb: device '%s' not found" % SERIAL)
+        if step['record_hangs']:
+            if self.clock_moves:
+                self.t += timeout
+            return cycle.Result(None, timed_out=True)
+        if self.clock_moves:
+            self.t += step['record_cost']
+        text = ''.join(json.dumps(r) + '\n' for r in self.record(step))
+        if step['record_status'] != 0:  # with what it had read: the status is what says not to believe it
+            return cycle.Result(step['record_status'], text, 'cat: %s: Input/output error' % words[1])
+        return cycle.Result(0, text)
+
     def run(self, argv, stdin=None, timeout=None):
         self.calls.append({'argv': list(argv), 'stdin': stdin, 'timeout': timeout, 't': self.t})
         if self.clock_moves:
@@ -82,13 +134,17 @@ class FakeHost(cycle.Host):
                 return cycle.Result(self.adb_status, '', 'adb: cannot connect to daemon')
             if self.clock_moves and self.started_at:
                 self.t += current['devices_cost']
-            if current['devices_fail'] and self.started_at:
+            failing_from = current['devices_fail_from']  # seconds after the start command; None for never
+            if self.started_at and (current['devices_fail'] or failing_from is not None
+                                    and self.t - self.started_at[-1] >= failing_from):
                 return cycle.Result(None, timed_out=True)
             lines = ['List of devices attached', 'OTHERBOARD\tdevice']
             if self.on_usb():
                 lines.append('%s\t%s' % (SERIAL, self.listed_as))
             return cycle.Result(0, '\n'.join(lines) + '\n\n')
         assert argv[:3] == ['adb', '-s', SERIAL], argv
+        if argv[3] == 'shell' and not argv[4].startswith('sudo '):
+            return self.asked_for_the_record(argv[4], timeout)
         if argv[3] == 'shell':
             step = self.step(len(self.started_at))
             self.started_at.append(self.t)
@@ -101,6 +157,7 @@ class FakeHost(cycle.Host):
             if step['start_status'] != 0:
                 return cycle.Result(step['start_status'], '', step['start_says'])
             words = shlex.split(argv[4])
+            step['at'] = self.t
             self.remote[words[words.index('--out') + 1]] = step
             if step['drops']:
                 self.gone_from = self.t + step['drop_after']
@@ -115,16 +172,23 @@ class FakeHost(cycle.Host):
         local = pathlib.Path(argv[5])
         local.mkdir()  # as adb does for a remote directory: the local path must not exist
         if step['record'] == 'verdict':
-            lines = [json.dumps({'type': 'start'}), json.dumps(step['verdict']), json.dumps({'type': 'reboot'})]
-            (local / 'trial.ndjson').write_text('\n'.join(lines) + '\n')
-            if step['boot_id']:  # as suspend.py's before-record names the boot; each trial here ends in a reboot
+            (local / 'trial.ndjson').write_text(''.join(json.dumps(r) + '\n' for r in self.record(step)))
+            # As suspend.py's before-record names the boot; a trial that stopped before the suspend never ran it.
+            if step['boot_id'] and step['stops_after'] is None:
                 (local / 'suspend.json').write_text(json.dumps({'phase': 'before', 'boot_id': step['boot_id']}) + '\n')
         elif step['record'] == 'no-verdict':
             (local / 'trial.ndjson').write_text(json.dumps({'type': 'start'}) + '\nTraceback (most recent call\n[1]\n')
         return cycle.Result(0, '1 file pulled.\n')
 
     def starts(self):
-        return [c for c in self.calls if c['argv'][3:4] == ['shell']]
+        return [c for c in self.calls if c['argv'][3:4] == ['shell'] and c['argv'][4].startswith('sudo ')]
+
+    def asks(self):
+        """The requests for a trial's record through `adb shell`."""
+        return [c for c in self.calls if c['argv'][3:4] == ['shell'] and c['argv'][4].startswith('cat ')]
+
+    def pulls(self):
+        return [c for c in self.calls if c['argv'][3:4] == ['pull']]
 
 
 class CycleTest(unittest.TestCase):
@@ -198,7 +262,7 @@ class ACompletedRun(CycleTest):
 
         class Watching(FakeHost):
             def run(self, argv, stdin=None, timeout=None):
-                if argv[3:4] == ['shell']:
+                if argv[3:4] == ['shell'] and argv[4].startswith('sudo '):
                     f = out / 'cycles.ndjson'
                     seen.append(len(f.read_text().splitlines()) if f.exists() else 0)
                 return super().run(argv, stdin, timeout)
@@ -280,7 +344,17 @@ class TheBound(CycleTest):
         host = FakeHost([{'drops': False}], clock_moves=False)
         status, summary = self.go(host, cycles=3, extra=['--trial-timeout-s', '100', '--poll-s', '2'])
         self.assertEqual((status, summary['stopped']), (1, 'timed_out'))
-        self.assertLessEqual(len(host.calls), 60)
+        # 51 polls of a 100 s limit at 2 s, each `adb devices` and one request for the record, after two commands.
+        self.assertLessEqual(len(host.calls), 2 + 2 * 51)
+        self.assertEqual(len(host.asks()), 51)
+
+
+    def test_a_poll_interval_longer_than_the_time_left_does_not_carry_the_wait_past_the_limit(self):
+        host = FakeHost([{'drops': False}])
+        _, summary = self.go(host, cycles=1, extra=['--trial-timeout-s', '90', '--poll-s', '50'])
+        self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'wait_drop'))
+        took = host.t - host.starts()[0]['t']
+        self.assertTrue(90 <= took < 90.5, took)  # the second sleep was cut to the 40 s that were left
 
 
 class StopConditions(CycleTest):
@@ -365,6 +439,13 @@ class StopConditions(CycleTest):
         summary, _ = self.stopped_at_two({'devices_fail': True}, extra=['--trial-timeout-s', '90'])
         self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'wait_drop'))
 
+    def test_adb_answering_nothing_is_not_the_board_coming_back(self):
+        # The board leaves at 25 s and is seen to; from 30 s `adb devices` gives no answer, and the board is never back.
+        summary, host = self.stopped_at_two({'returns': False, 'devices_fail_from': 30.0}, extra=['--trial-timeout-s', '90'])
+        failure = summary['first_failure']
+        self.assertEqual((summary['stopped'], failure['phase'], failure['device_returned']), ('timed_out', 'wait_return', False))
+        self.assertEqual(len(host.pulls()), 1)  # cycle 1's only
+
     def test_the_trial_cannot_be_started(self):
         summary, _ = self.stopped_at_two({'start_status': 1, 'start_says': 'Failed to start transient service unit'})
         self.assertEqual(summary['stopped'], 'start_failed')
@@ -396,6 +477,192 @@ class StopConditions(CycleTest):
         self.assertEqual((status, summary['stopped'], summary['pass']), (1, 'interrupted', False))
         self.assertEqual((summary['cycles_attempted'], summary['cycles_passed']), (2, 1))
         self.assertEqual(len(host.starts()), 2)
+
+
+class AVerdictWithTheBoardStillOnAdb(CycleTest):
+    """A trial that ends without the board leaving adb is read when it ends, not at the time limit (issue #79)."""
+
+    STOPS = {'drops': False, 'stops_after': 1.0}  # the board stays on USB, and the verdict is there a second in
+
+    def stops(self, **more):
+        return dict(self.STOPS, **{'verdict': stopped(), **more})
+
+    def test_a_trial_that_stops_before_the_suspend_ends_the_run_at_once_with_its_failed_checks(self):
+        host = FakeHost([{}, self.stops()])
+        status, summary = self.go(host, cycles=5)
+        self.assertEqual((status, summary['stopped'], summary['timed_out']), (1, 'verdict_fail', False))
+        self.assertEqual((summary['cycles_attempted'], summary['cycles_passed'], len(host.starts())), (2, 1, 2))
+        failure = summary['first_failure']
+        self.assertEqual((failure['cycle'], failure['outcome'], failure['phase']), (2, 'verdict_fail', 'verdict'))
+        self.assertEqual(failure['failed_checks'], sorted(k for k, ok in stopped()['checks'].items() if not ok))
+        self.assertIn('rpc_probe_before', failure['failed_checks'])
+        self.assertEqual(failure['detail'], WHY_STOPPED)
+        took = host.t - host.starts()[1]['t']
+        self.assertLess(took, 5, took)  # a second to the verdict, then no more than two polls of 2 s: not the 300 s
+        self.assertEqual(len(host.pulls()), 2)
+
+    def test_the_record_says_the_board_never_left_and_when_the_verdict_was_seen(self):
+        _, summary = self.go(FakeHost([{}, self.stops()]), cycles=5)
+        first, second = summary['trials']
+        self.assertEqual((second['time_to_drop_s'], second['time_to_return_s']), (None, None))
+        self.assertTrue(1 <= second['time_to_verdict_s'] < 5, second)
+        self.assertIsNone(first['time_to_verdict_s'])  # a trial that left adb is timed by its drop and return, as before
+        self.assertTrue(25 <= first['time_to_drop_s'] < 27.5 and 70 <= first['time_to_return_s'] < 72.5, first)
+        line = self.lines()[1]
+        self.assertIsNone(line['device_returned'])  # it did not return: it never left
+        self.assertIsNone(line['estimated_suspended_s'])
+        self.assertEqual(cycle.verdict_of(self.out / line['dir'] / 'trial.ndjson'), stopped())  # the record is kept
+
+    def test_the_first_trial_of_a_run_is_the_issues_case(self):
+        host = FakeHost([self.stops()])
+        status, summary = self.go(host, cycles=100)
+        self.assertEqual((status, summary['stopped'], summary['cycles_attempted'], summary['cycles_passed']),
+                         (1, 'verdict_fail', 1, 0))
+        self.assertEqual(len(host.starts()), 1)
+        self.assertLess(host.t - host.starts()[0]['t'], 5)
+        self.assertEqual((summary['same_boot'], summary['boot_ids']), (None, []))  # no suspend.json: no boot is named
+
+    def test_the_record_is_asked_for_by_serial_as_one_quoted_string_with_no_password(self):
+        host = FakeHost([self.stops()])
+        self.go(host, cycles=1, extra=['--remote-dir', '/data/my trials/'])
+        name = self.lines()[0]['name']
+        self.assertTrue(host.asks())
+        for c in host.asks():
+            self.assertEqual(c['argv'][:4], ['adb', '-s', SERIAL, 'shell'])
+            self.assertEqual(len(c['argv']), 5)
+            self.assertEqual(shlex.split(c['argv'][4]), ['cat', '/data/my trials/' + name + '/trial.ndjson'])
+            self.assertIsNone(c['stdin'])
+        self.assertEqual(host.pulls()[0]['argv'][3:], ['pull', '/data/my trials/' + name, str(self.out / name)])
+
+    def test_it_is_asked_only_of_a_board_that_adb_lists_and_never_for_longer_than_one_command_may_take(self):
+        host = FakeHost([{}, {'returns': False}])
+        self.go(host, cycles=2, extra=['--trial-timeout-s', '120'])
+        self.assertTrue(host.asks())
+        for c in host.asks():
+            self.assertTrue(0 < c['timeout'] <= cycle.COMMAND_CAP_S, c)
+        for start, end in zip(host.starts(), (host.starts()[1]['t'], float('inf'))):
+            asks = [c['t'] for c in host.asks() if start['t'] <= c['t'] < end]
+            # The fake's board is gone from 25 s after a start: no request is made once a poll has seen that.
+            self.assertTrue(asks and max(asks) - start['t'] < 25, asks)
+
+    def test_no_request_is_given_longer_than_the_trial_has_left_and_none_is_made_with_no_time_left(self):
+        # Each `adb devices` takes 10 s here, so the time left has moved on when the request is made; the one begun
+        # at 66 s of 72 returns after the limit, and nothing is then asked.
+        host = FakeHost([{'drops': False, 'devices_cost': 10.0}])
+        _, summary = self.go(host, cycles=1, extra=['--trial-timeout-s', '72', '--poll-s', '1'])
+        self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'wait_drop'))
+        self.assertEqual(len(host.asks()), 6)
+        for c in host.asks():
+            self.assertTrue(0 < c['timeout'] <= host.starts()[0]['t'] + 72 - c['t'] + 1e-6, c)
+        self.assertLess(min(c['timeout'] for c in host.asks()), cycle.COMMAND_CAP_S)  # the last ones were cut to fit
+
+    def test_a_record_with_no_verdict_yet_is_a_trial_still_running(self):
+        summary, host = StopConditions.stopped_at_two(self, {'drops': False}, extra=['--trial-timeout-s', '90'])
+        failure = summary['first_failure']
+        self.assertEqual((summary['stopped'], failure['phase'], failure['device_returned']), ('timed_out', 'wait_drop', None))
+        self.assertTrue(90 <= host.t - host.starts()[1]['t'] < 93)
+        self.assertGreater(len([c for c in host.asks() if c['t'] > host.starts()[1]['t']]), 30)  # asked at every poll
+        self.assertEqual(len(host.pulls()), 1)  # cycle 1's only: a trial with no verdict on adb is not pulled
+        self.assertIsNone(summary['trials'][1]['time_to_verdict_s'])
+
+    def test_a_verdict_that_comes_late_is_still_read_when_it_comes(self):
+        host = FakeHost([self.stops(stops_after=140.0)])
+        _, summary = self.go(host, cycles=1)
+        self.assertEqual(summary['stopped'], 'verdict_fail')
+        self.assertTrue(140 <= summary['trials'][0]['time_to_verdict_s'] < 143, summary['trials'][0])
+
+    def test_a_request_that_fails_or_does_not_return_is_not_a_verdict_and_not_an_error(self):
+        for how in ({'record_status': 1}, {'record_hangs': True}):
+            with self.subTest(how=how), tempfile.TemporaryDirectory() as d:
+                self.out = pathlib.Path(d) / 'run'
+                # A trial that suspends: the fake's board leaves at 25 s and is back at 70 s, whatever the request did.
+                host = FakeHost([dict(how)])
+                status, summary = self.go(host, cycles=1)
+                self.assertEqual((status, summary['stopped']), (0, 'completed'))
+                t = summary['trials'][0]
+                # A request that hangs is given up after 30 s, so the drop is seen that much late at most.
+                self.assertTrue(25 <= t['time_to_drop_s'] < 25 + cycle.COMMAND_CAP_S + 2.5, t)
+                self.assertIsNone(t['time_to_verdict_s'])
+        with tempfile.TemporaryDirectory() as d:
+            self.out = pathlib.Path(d) / 'run'
+            host = FakeHost([self.stops(record_status=1)])  # the verdict is there and cannot be read: nothing is assumed
+            _, summary = self.go(host, cycles=1, extra=['--trial-timeout-s', '90'])
+            self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'wait_drop'))
+
+    def test_adb_answering_nothing_is_not_asked_for_the_record(self):
+        host = FakeHost([{}, self.stops(devices_fail=True)])
+        _, summary = self.go(host, cycles=2, extra=['--trial-timeout-s', '90'])
+        self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'wait_drop'))
+        self.assertEqual([c for c in host.asks() if c['t'] > host.starts()[1]['t']], [])
+
+    def test_a_verdict_followed_by_the_trials_reboot_record_is_a_board_about_to_leave(self):
+        # The trial says it is rebooting, and the board is listed for five seconds more: the drop is waited for.
+        host = FakeHost([self.stops(drops=True, says_reboot=True, drop_after=6.0, verdict=verdict())])
+        status, summary = self.go(host, cycles=1)
+        t = summary['trials'][0]
+        self.assertEqual((status, t['outcome'], t['time_to_verdict_s']), (0, 'pass', None))
+        self.assertTrue(6 <= t['time_to_drop_s'] < 8.5 and 70 <= t['time_to_return_s'] < 72.5, t)
+        self.assertGreaterEqual(len(host.asks()), 2)  # asked again after the verdict was first there, and not acted on
+        self.assertGreaterEqual(host.pulls()[0]['t'] - host.starts()[0]['t'], 70)  # pulled after the return, once
+        self.assertEqual(len(host.pulls()), 1)
+
+    def test_a_verdict_that_passes_with_the_board_still_on_adb_is_a_pass_and_the_run_goes_on(self):
+        # Not seen on the UNO Q, where a suspend loses the port (#27): the verdict is the trial's, and is not second-guessed.
+        host = FakeHost([dict(self.STOPS, stops_after=52.0)])
+        status, summary = self.go(host, cycles=2)
+        self.assertEqual((status, summary['stopped'], summary['cycles_passed']), (0, 'completed', 2))
+        first, second = summary['trials']
+        self.assertEqual((first['outcome'], first['time_to_drop_s'], first['time_to_return_s']), ('pass', None, None))
+        self.assertTrue(52 <= first['time_to_verdict_s'] < 55, first)
+        self.assertEqual(round(host.starts()[1]['t'] - (host.pulls()[0]['t'] + 0.05), 6), 10)  # settled as after any pass
+
+    def test_a_verdict_first_seen_after_the_timeout_is_not_pulled(self):
+        # Each request takes 10 s here: the one begun at 66 s of 72 is answered, with the verdict of 70 s, at 76 s.
+        host = FakeHost([self.stops(stops_after=70.0, record_cost=10.0)])
+        _, summary = self.go(host, cycles=1, extra=['--trial-timeout-s', '72', '--poll-s', '1'])
+        self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'pull'))
+        self.assertEqual(host.pulls(), [])
+        self.assertGreater(summary['trials'][0]['time_to_verdict_s'], 72)
+
+    def test_the_pull_of_such_a_record_can_fail_or_hang_as_any_other(self):
+        for how, outcome in (({'pull_status': 1}, 'pull_failed'), ({'pull_hangs': True}, 'timed_out')):
+            with self.subTest(how=how), tempfile.TemporaryDirectory() as d:
+                self.out = pathlib.Path(d) / 'run'
+                _, summary = self.go(FakeHost([self.stops(**how)]), cycles=1)
+                self.assertEqual((summary['stopped'], summary['first_failure']['phase']), (outcome, 'pull'))
+
+    def test_what_ends_the_wait_is_a_verdict_and_no_reboot_record(self):
+        start, reboot = json.dumps({'type': 'start'}), json.dumps({'type': 'reboot'})
+        over = json.dumps(stopped())
+        self.assertTrue(cycle.over_and_staying('\n'.join([start, over]) + '\n'))
+        self.assertTrue(cycle.over_and_staying(start + '\r\n' + over + '\r\n'))  # as an adb with a terminal ends lines
+        for text in ('', start + '\n', 'cat: no such file\n', over[:-1] + '\n', '\n'.join([start, over, reboot]) + '\n',
+                     json.dumps([stopped()]) + '\n', json.dumps({'type': 'verdicts'}) + '\n'):
+            self.assertFalse(cycle.over_and_staying(text), text)
+
+
+class TheReasonATrialGives(CycleTest):
+    """`detail` of a failed verdict: the wrapper's own error, or why the trial stopped before the suspend (issue #79)."""
+
+    def detail(self, v):
+        _, summary = self.go(FakeHost([{'verdict': v}]), cycles=1)
+        self.assertEqual(summary['stopped'], 'verdict_fail')
+        return summary['first_failure']['detail']
+
+    def test_why_it_stopped_before_the_suspend(self):
+        self.assertEqual(self.detail(stopped()), WHY_STOPPED)
+
+    def test_the_wrappers_error_when_it_had_one_and_nothing_when_neither_is_a_sentence(self):
+        for error, why, want in (('OSError: busy', None, 'OSError: busy'), (None, None, None), (None, 7, None),
+                                 (3, WHY_STOPPED, WHY_STOPPED), ('OSError: busy', WHY_STOPPED, 'OSError: busy')):
+            with self.subTest(error=error, why=why), tempfile.TemporaryDirectory() as d:
+                self.out = pathlib.Path(d) / 'run'
+                v = stopped(why)
+                v['error'] = error
+                self.assertEqual(self.detail(v), want)
+
+    def test_a_verdict_with_no_such_field_has_no_reason(self):
+        self.assertIsNone(self.detail(verdict(False, failed=('same_boot',))))
 
 
 class Settling(CycleTest):
@@ -431,7 +698,7 @@ class ThePassword(CycleTest):
         _, summary = self.go(host, cycles=2)
         for c in host.calls:
             self.assertNotIn(PASSWORD, ' '.join(c['argv']))
-            self.assertEqual(c['stdin'], PASSWORD + '\n' if c['argv'][3:4] == ['shell'] else None)
+            self.assertEqual(c['stdin'], PASSWORD + '\n' if c in host.starts() else None)  # not with a record request
         self.assertNotIn('correct horse', self.everything_written(summary))
 
     def test_it_is_not_recorded_when_the_board_says_it_back(self):

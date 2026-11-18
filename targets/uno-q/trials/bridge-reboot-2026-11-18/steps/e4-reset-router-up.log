@@ -1,0 +1,12 @@
+=== 2026-11-18T03:38:51.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'sudo -S -p "" true; P=/home/arduino/eel-trials/repo; cat /proc/uptime; sudo /opt/openocd/bin/arduino-reset.sh 2>&1 | tail -3; sleep 6; cat /proc/uptime; python3 $P/bridge_rpc.py eel_state; sleep 2; python3 $P/bridge_rpc.py eel_state; journalctl -b --no-pager -u arduino-router --since "-12s" | grep -c "invalid packet"; sudo python3 $P/mcuprobe.py read 0x2001a4ec'
+2379.65 9286.12
+Info : [stm32u5.cpu] starting gdb server on 3333
+Info : Listening on port 3333 for gdb connections
+shutdown command invoked
+2386.07 9311.43
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 6346, 2864, 0, 0], "raw": "940101c096ce5eed000302cd18cacd0b300000", "elapsed_ms": 7.6}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 8582, 3880, 0, 0], "raw": "940101c096ce5eed000302cd2186cd0f280000", "elapsed_ms": 7.3}
+37
+sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper
+sudo: a password is required
+--- exit 1

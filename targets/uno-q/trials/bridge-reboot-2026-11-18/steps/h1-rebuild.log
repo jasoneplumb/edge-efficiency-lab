@@ -1,0 +1,13 @@
+=== 2026-11-18T04:15:03.3NZ $ arduino-cli compile --fqbn arduino:zephyr:unoq:wait_linux_boot=yes --output-dir $R/build-bridge-wait-final targets/uno-q/firmware/uno_q_wake_bridge 2>&1 | tail -1; shasum -a 256 targets/uno-q/firmware/uno_q_wake_bridge/uno_q_wake_bridge.ino; cd $R && shasum -a 256 build-bridge-wait/*.bin build-bridge-wait-final/*.bin build-bridge-immediate/*.bin
+Global variables use 36493 bytes (13%) of dynamic memory, leaving 225651 bytes for local variables. Maximum is 262144 bytes.
+b7ecb210ef25781959a4d24221c5dbb907eb7aae0ba3ee42d5867f216694e190  targets/uno-q/firmware/uno_q_wake_bridge/uno_q_wake_bridge.ino
+e9b1b81059f37d2b999e1ccd0c69e9e2ee960dbd11f590d10b29c6717322f280  build-bridge-wait/uno_q_wake_bridge.ino.bin
+591ec2a438bb448e1c0b206926036ba57f8699e0e68e825f1d1fca2df7b6d44a  build-bridge-wait/uno_q_wake_bridge.ino.bin-zsk.bin
+3dbc3dd58795117258dfe01eb2a20d47feafc2ca707aa74dfee2928f59747a02  build-bridge-wait/uno_q_wake_bridge.ino.elf-zsk.bin
+e9b1b81059f37d2b999e1ccd0c69e9e2ee960dbd11f590d10b29c6717322f280  build-bridge-wait-final/uno_q_wake_bridge.ino.bin
+591ec2a438bb448e1c0b206926036ba57f8699e0e68e825f1d1fca2df7b6d44a  build-bridge-wait-final/uno_q_wake_bridge.ino.bin-zsk.bin
+3dbc3dd58795117258dfe01eb2a20d47feafc2ca707aa74dfee2928f59747a02  build-bridge-wait-final/uno_q_wake_bridge.ino.elf-zsk.bin
+e9b1b81059f37d2b999e1ccd0c69e9e2ee960dbd11f590d10b29c6717322f280  build-bridge-immediate/uno_q_wake_bridge.ino.bin
+e0afce38c9b6c44ef51303fdf7b1a902357d4bc9002407b582e013fb58301bb1  build-bridge-immediate/uno_q_wake_bridge.ino.bin-zsk.bin
+5acee8db5fb9697fc9e2d2786019f46851f34c8df2e60d5724c70ae76b139690  build-bridge-immediate/uno_q_wake_bridge.ino.elf-zsk.bin
+--- exit 0

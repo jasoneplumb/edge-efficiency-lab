@@ -23,12 +23,26 @@ Options for the microcontroller (issues #55, #57), each off by default:
     --expect-no-wake  the control: Linux must sleep until the backstop
     --uart-wakeup V   set the router UART's power/wakeup for the trial, and put
                       back the value found
+    --rpc-wait-s S    with --probe rpc: how long the first reading over the Bridge
+                      waits for the sketch to register with the router (default 30)
 
 A probe that was asked for and cannot be read before the suspend stops the
 trial before the kernel is asked for anything: the verdict fails and names
-it. There is no fallback to a trial without it (the rule of REQ-012). The
-sketch keeps no reset counter, so a reset of the microcontroller is inferred
-only from its clock going backwards or advancing less than Linux's (D39).
+it. There is no fallback to a trial without it (the rule of REQ-012).
+
+A board that has just started answers the first RPC with `method eel_state
+not available`, or has no router socket yet, until the sketch registers with
+the router; built with Startup mode "Wait for Linux", the sketch starts only
+after the router has (issue #78). So the first reading over RPC is made again
+once a second while it gets one of those two answers, for at most
+--rpc-wait-s, and the trial goes on at the first good one. Any other failure
+stops the trial at once, and so does that answer once the time is up. The
+wait is in the record (`rpc_wait`) and the verdict; the RTC alarm is armed
+after it.
+
+The sketch keeps no reset counter, so a reset of the microcontroller is
+inferred only from its clock going backwards or advancing less than Linux's
+(D39).
 
 The two clocks may differ by --clock-tolerance-ms plus --clock-tolerance-ppm of
 Linux's elapsed time (issue #66, D43). The default rate is twice the largest
@@ -61,6 +75,8 @@ RESET_DETECTION = ('no reset counter: the sketch is loaded into memory the core 
                    '--clock-tolerance-ms plus --clock-tolerance-ppm of it (*_clock_advanced)')
 CLOCK_TOLERANCE_MS = 500    # the fixed part, for the reads; D39's candidate, not derived from a record
 CLOCK_TOLERANCE_PPM = 2000  # twice the largest rate in trials/long-2026-11-17T060200Z, rounded up; one unit (D43)
+RPC_WAIT_S = 30       # a candidate: the sketch first answered 23.08 to 23.97 s into 8 boots (trials/bridge-reboot-*)
+RPC_WAIT_STEP_S = 1
 
 
 class StopBeforeSuspend(Exception):
@@ -260,6 +276,8 @@ def judge_mcu(args, mcu, suspended_s):
         checks[src + '_clock_not_backwards'] = not_backwards
         checks[src + '_clock_advanced'] = advanced
         report['probes'][src] = {'before': before, 'after': after, 'clock': figures}
+        if src == 'rpc':
+            report['probes'][src]['wait'] = mcu['rpc_wait']  # None: the trial stopped before it was read
     timed = isinstance(suspended_s, (int, float)) and not isinstance(suspended_s, bool)
     backstop = args.alarm_s - args.wake_margin_s
     if args.arm_ms is not None:
@@ -289,6 +307,26 @@ def read_probe(src, target, mcu):
     return target.debug_probe().read(mcu['debug_addr'])
 
 
+def first_rpc_reading(args, target, mcu, log):
+    """The reading over RPC before the suspend, made again while the sketch has not registered yet (issue #78).
+
+    Bounded by the sleeps between tries, which add up to --rpc-wait-s at most, so it ends whatever the clocks do.
+    What the wait took is kept in mcu['rpc_wait'] and, when there was a second try, logged as `rpc_wait`.
+    """
+    reading, tries, slept, first = target.rpc_state(), 1, 0.0, None
+    while bridge_rpc.unregistered(reading) and slept < args.rpc_wait_s:
+        first = first or {'failure': reading['failure'], 'detail': reading['detail']}
+        step = min(RPC_WAIT_STEP_S, args.rpc_wait_s - slept)
+        target.sleep(step)
+        slept += step
+        reading, tries = target.rpc_state(), tries + 1
+    mcu['rpc_wait'] = wait = {'tries': tries, 'slept_s': round(slept, 3), 'limit_s': args.rpc_wait_s,
+                              'first_failure': first}
+    if tries > 1:
+        log('rpc_wait', ok=reading['ok'], failure=reading['failure'], **wait)
+    return reading
+
+
 def before_suspend(args, target, mcu, log):
     """Probes, the UART's wakeup attribute and the arm, in that order. Raises StopBeforeSuspend."""
     for src in args.probe:
@@ -301,12 +339,15 @@ def before_suspend(args, target, mcu, log):
                 log('probe', phase='before', **reading)
                 raise StopBeforeSuspend('debug probe not located: %s: %s' % (e.failure, e.detail))
             log('probe_located', addr='0x%08x' % mcu['debug_addr'])
-        reading = read_probe(src, target, mcu)
+        reading = first_rpc_reading(args, target, mcu, log) if src == 'rpc' else read_probe(src, target, mcu)
         mcu['probes'][src]['before'] = reading
         log('probe', phase='before', **reading)
         if not reading['ok']:
-            raise StopBeforeSuspend('%s probe before the suspend: %s: %s'
-                                    % (src, reading['failure'], reading['detail']))
+            waited = mcu['rpc_wait'] if src == 'rpc' else None
+            after = (' (after %d tries over %g s)' % (waited['tries'], waited['slept_s'])
+                     if waited and waited['tries'] > 1 else '')
+            raise StopBeforeSuspend('%s probe before the suspend: %s: %s%s'
+                                    % (src, reading['failure'], reading['detail'], after))
     if args.uart_wakeup:
         set_uart_wakeup(args, target, mcu, log)
     if args.arm_ms is not None:
@@ -369,13 +410,15 @@ def run(args, target):
     alarm = target.sys / 'class' / 'rtc' / 'rtc0' / 'wakealarm'
     original = selected(target.read(power / 'mem_sleep'))
     extras = mcu_requested(args)
-    mcu = {'probes': {src: {} for src in args.probe}, 'debug_addr': args.probe_addr, 'arm': None, 'uart': None}
+    mcu = {'probes': {src: {} for src in args.probe}, 'debug_addr': args.probe_addr, 'arm': None, 'uart': None,
+           'rpc_wait': None}
     start = dict(mode=args.mode, alarm_s=args.alarm_s, mem_sleep=target.read(power / 'mem_sleep'),
                  usb_state=usb_state(target))
     if extras:
         start['options'] = {k: getattr(args, k) for k in ('probe', 'probe_addr', 'clock_tolerance_ms',
                                                          'clock_tolerance_ppm', 'arm_ms', 'expect_no_wake',
-                                                         'wake_margin_s', 'uart_wakeup', 'uart_wakeup_path')}
+                                                         'wake_margin_s', 'uart_wakeup', 'uart_wakeup_path',
+                                                         'rpc_wait_s')}
     log('start', **start)
     exit_status = error = stopped = None
     try:
@@ -463,6 +506,9 @@ def parse(argv):
                    help='set the router UART\'s power/wakeup for the trial and put back the value found')
     m.add_argument('--uart-wakeup-path',
                    help='that attribute\'s path; by default found from the tty the %s process holds' % ROUTER)
+    m.add_argument('--rpc-wait-s', type=float,
+                   help='with --probe rpc: how long the first reading waits, trying once a second, while the sketch '
+                        'has not registered with the router yet; 0 for one try (default %d)' % RPC_WAIT_S)
     m.add_argument('--router-sock', default=bridge_rpc.SOCK, help='default %s' % bridge_rpc.SOCK)
     m.add_argument('--openocd', default=mcuprobe.OPENOCD, help='OpenOCD command line (default: the board\'s)')
     a = p.parse_args(argv)
@@ -488,6 +534,12 @@ def parse(argv):
                     'from the backstop')
     if a.uart_wakeup_path and not a.uart_wakeup:
         p.error('--uart-wakeup-path needs --uart-wakeup')
+    if a.rpc_wait_s is not None and 'rpc' not in a.probe:
+        p.error('--rpc-wait-s needs --probe rpc')
+    if a.rpc_wait_s is None:
+        a.rpc_wait_s = RPC_WAIT_S if 'rpc' in a.probe else 0
+    if not (math.isfinite(a.rpc_wait_s) and 0 <= a.rpc_wait_s <= 300):
+        p.error('--rpc-wait-s must be a number from 0 to 300')
     try:
         shlex.split(a.openocd)
     except ValueError as e:

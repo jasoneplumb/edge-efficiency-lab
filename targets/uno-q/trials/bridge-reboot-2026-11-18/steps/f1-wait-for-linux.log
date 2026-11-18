@@ -1,0 +1,21 @@
+=== 2026-11-18T03:49:45.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; printf "%s\n" "$PW" | sudo -S -p "" sh -c "mount | grep -c debugfs; grep -E \"gpio-(37|38|70) \" /sys/kernel/debug/gpio"'
+1
+--- exit 1
+=== 2026-11-18T03:49:46.3NZ $ arduino-cli compile --fqbn arduino:zephyr:unoq:wait_linux_boot=yes --output-dir $R/build-bridge-wait targets/uno-q/firmware/uno_q_wake_bridge 2>&1 | tail -2 && arduino-cli upload -p /dev/cu.usbmodem27072416772 --fqbn arduino:zephyr:unoq:wait_linux_boot=yes --input-dir $R/build-bridge-wait targets/uno-q/firmware/uno_q_wake_bridge 2>&1 | tail -2
+Sketch uses 91164 bytes (11%) of program storage space. Maximum is 786432 bytes.
+Global variables use 36493 bytes (13%) of dynamic memory, leaving 225651 bytes for local variables. Maximum is 262144 bytes.
+shutdown command invoked
+New upload port: /dev/cu.usbmodem27072416772 (serial)
+--- exit 0
+=== 2026-11-18T03:50:30.3NZ $ $R/check
+uptime 86.70 270.92 boot_id 7c0534dc-942e-48ff-8cce-3ffb55a27b19 utc 03:50:30
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 6414, 2713, 0, 0], "raw": "940101c096ce5eed000302cd190ecd0a990000", "elapsed_ms": 7.7}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 8639, 3724, 0, 0], "raw": "940101c096ce5eed000302cd21bfcd0e8c0000", "elapsed_ms": 7.8}
+[   14.857342] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.004435] uno-q arduino-router[580]: 2026/11/18 03:48:46 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 37
+[   80.898232] uno-q arduino-router[580]: 2026/11/18 03:50:24 ERROR Error in connection err="invalid packet, expected array, got: int8"
+[   80.906850] uno-q arduino-router[580]: 2026/11/18 03:50:24 ERROR Error in connection err="invalid packet, expected array, got: int8"
+{"ok": true, "failure": null, "addr": "0x2001a4ec"}
+uptime_end 145.65 449.05
+--- exit 0

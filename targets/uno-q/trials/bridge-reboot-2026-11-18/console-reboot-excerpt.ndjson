@@ -1,0 +1,36 @@
+{"type": "start", "adapter_serial": "DP040T7C", "device": "/dev/cu.usbserial-DP040T7C", "baud": 115200, "wall_utc": "2026-11-18T03:40:59Z", "duration_s": 240.0, "sends_at_s": [], "stdin": false, "host_monotonic_ns": 1458929067378360}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Stopped \u001b[0;1;39marduino-router-serial.serv\u2026\u001b[0mno Router Monitor to ttyGS0 serial.\r", "host_monotonic_ns": 1458933250965886}
+{"type": "line", "text": "         Stopping \u001b[0;1;39marduino-router.service\u001b[0m - Arduino Router Service...\r", "host_monotonic_ns": 1458933410457271}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Stopped \u001b[0;1;39marduino-router.service\u001b[0m - Arduino Router Service.\r", "host_monotonic_ns": 1458933458863376}
+{"type": "line", "text": "[ 2517.258694] systemd-shutdown[1]: Rebooting.", "host_monotonic_ns": 1458939211989713}
+{"type": "line", "text": "[ 2517.454561] reboot: Restarting system", "host_monotonic_ns": 1458939408578925}
+{"type": "line", "text": "Log Type: B - Since Boot(Power On Reset),  D - Delta,  S - Statistic", "host_monotonic_ns": 1458939744594811}
+{"type": "line", "text": "S -    100050 - PBL, End", "host_monotonic_ns": 1458939841831811}
+{"type": "line", "text": "Log Type: B - Since Boot(Power On Reset),  D - Delta,  S - Statistic", "host_monotonic_ns": 1458941353720470}
+{"type": "line", "text": "S -    100058 - PBL, End", "host_monotonic_ns": 1458941450819139}
+{"type": "line", "text": "UEFI Start     [  998]", "host_monotonic_ns": 1458942231343899}
+{"type": "line", "text": "[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x51af8014]", "host_monotonic_ns": 1458948644607718}
+{"type": "line", "text": "[    0.000000] Linux version 6.16.7-g0dd6551ae96b (root@e30145dbdc20) (aarch64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 SMP PREEMPT Tue Sep 23 12:46:06 UTC 2025", "host_monotonic_ns": 1458948660863635}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Reached target \u001b[0;1;39mnetwork-online.target\u001b[0m - Network is Online.\r", "host_monotonic_ns": 1458962992180555}
+{"type": "line", "text": "         Starting \u001b[0;1;39marduino-router.service\u001b[0m - Arduino Router Service...\r", "host_monotonic_ns": 1458963040203395}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Started \u001b[0;1;39marduino-router.service\u001b[0m - Arduino Router Service.\r", "host_monotonic_ns": 1458963353128119}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Started \u001b[0;1;39marduino-router-serial.serv\u2026\u001b[0mno Router Monitor to ttyGS0 serial.\r", "host_monotonic_ns": 1458963424233345}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Reached target \u001b[0;1;39mmulti-user.target\u001b[0m - Multi-User System.\r", "host_monotonic_ns": 1458965412137203}
+{"type": "line", "text": "\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n[\u001b[0;32m  OK  \u001b[0m] Stopped \u001b[0;1;39marduino-router-serial.serv\u2026\u001b[0mno Router Monitor to ttyGS0 serial.\r", "host_monotonic_ns": 1459101193252032}
+{"type": "line", "text": "         Stopping \u001b[0;1;39marduino-router.service\u001b[0m - Arduino Router Service...\r", "host_monotonic_ns": 1459101407823912}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Stopped \u001b[0;1;39marduino-router.service\u001b[0m - Arduino Router Service.\r", "host_monotonic_ns": 1459101460448053}
+{"type": "line", "text": "[  156.329462] systemd-shutdown[1]: Rebooting.", "host_monotonic_ns": 1459104198823666}
+{"type": "line", "text": "[  156.538467] reboot: Restarting system", "host_monotonic_ns": 1459104408418886}
+{"type": "line", "text": "Log Type: B - Since Boot(Power On Reset),  D - Delta,  S - Statistic", "host_monotonic_ns": 1459104744339726}
+{"type": "line", "text": "S -    100074 - PBL, End", "host_monotonic_ns": 1459104841557124}
+{"type": "line", "text": "Log Type: B - Since Boot(Power On Reset),  D - Delta,  S - Statistic", "host_monotonic_ns": 1459106353585881}
+{"type": "line", "text": "S -    100053 - PBL, End", "host_monotonic_ns": 1459106450746406}
+{"type": "line", "text": "UEFI Start     [  998]", "host_monotonic_ns": 1459107231056028}
+{"type": "line", "text": "[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x51af8014]", "host_monotonic_ns": 1459113652287600}
+{"type": "line", "text": "[    0.000000] Linux version 6.16.7-g0dd6551ae96b (root@e30145dbdc20) (aarch64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 SMP PREEMPT Tue Sep 23 12:46:06 UTC 2025", "host_monotonic_ns": 1459113668601278}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Reached target \u001b[0;1;39mnetwork-online.target\u001b[0m - Network is Online.\r", "host_monotonic_ns": 1459127288974305}
+{"type": "line", "text": "         Starting \u001b[0;1;39marduino-router.service\u001b[0m - Arduino Router Service...\r", "host_monotonic_ns": 1459127373980037}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Started \u001b[0;1;39marduino-router.service\u001b[0m - Arduino Router Service.\r", "host_monotonic_ns": 1459127650815325}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Started \u001b[0;1;39marduino-router-serial.serv\u2026\u001b[0mno Router Monitor to ttyGS0 serial.\r", "host_monotonic_ns": 1459127914856057}
+{"type": "line", "text": "[\u001b[0;32m  OK  \u001b[0m] Reached target \u001b[0;1;39mmulti-user.target\u001b[0m - Multi-User System.\r", "host_monotonic_ns": 1459129828019352}
+{"type": "capture_end", "reason": "duration", "detail": null, "lines": 2570, "partial_lines": 7, "sent": 0, "bytes_received": 185945, "host_monotonic_ns": 1459169284712105}

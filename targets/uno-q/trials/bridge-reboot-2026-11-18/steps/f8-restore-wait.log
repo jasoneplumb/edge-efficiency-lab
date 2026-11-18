@@ -1,0 +1,6 @@
+=== 2026-11-18T04:04:04.3NZ $ arduino-cli upload -p /dev/cu.usbmodem27072416772 --fqbn arduino:zephyr:unoq:wait_linux_boot=yes --input-dir $R/build-bridge-wait targets/uno-q/firmware/uno_q_wake_bridge 2>&1 | tail -1
+New upload port: /dev/cu.usbmodem27072416772 (serial)
+--- exit 0
+=== 2026-11-18T04:04:28.3NZ $ adb -s 2707241677 shell python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 7403, 3163, 0, 0], "raw": "940101c096ce5eed000302cd1cebcd0c5b0000", "elapsed_ms": 8.4}
+--- exit 0

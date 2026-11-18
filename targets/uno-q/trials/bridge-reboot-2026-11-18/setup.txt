@@ -1,0 +1,75 @@
+The Bridge sketch across a restart of the board, issue #78. 2026-11-18, 03:30 to 04:15 UTC by the bench host's clock.
+
+Unit 2707241677, image BUILD_ID=20251127-441, kernel 6.16.7-g0dd6551ae96b, arduino-router 0.5.3, USB power, no
+power sensor, no Pico 2, nothing on the headers. A BugHopper on JCTL (USB serial DP040T7C). No other session on
+the board: `who` and `ps` on it at the start showed only its own display manager (steps/ has no record of that
+first look; it was read from a terminal).
+
+Host: arduino-cli 1.5.1, core arduino:zephyr 1.1.0, library Arduino_RouterBridge 0.4.4 (built into the sketch),
+the repository at 1335d12 for the sketches and host tools, pyserial 3.5 and pyusb 1.3.1 in a virtual environment.
+Sketches: firmware/uno_q_wake_bridge as at 1335d12 (sha256 8363...3107) and firmware/uno_q_wake (sha256
+c351...70a7). The Bridge sketch was built twice, with --fqbn arduino:zephyr:unoq:wait_linux_boot=no ("Immediate")
+and =yes ("Wait for Linux"). h1-rebuild.log: the .bin is the same for both and for a build of the sketch as
+changed by this issue, whose only change is its comment header; the -zsk.bin the loader reads its startup flag
+from differs between the two modes, and the build as changed equals the Wait for Linux build tested.
+
+How it was recorded. Every board command went through scripts/host-rec.sh, which appends the UTC time, the command
+and its output to steps/NAME.log (on macOS `date` prints the literal ".3N" where milliseconds were meant). The sudo
+password was in $UNOQ_SUDO on the host and reached sudo on the board's stdin; it is on no command line and in no
+record. scripts/check.sh (run on the board by scripts/host-check.sh) prints Linux's uptime and boot ID, two
+eel_state calls 2 s apart, the router's start and the count of its `invalid packet` errors this boot, then the
+probe block, located or read twice. Those errors are the sketch's Bridge.begin() writing the text "MCU starting
+RPC Bridge communication" to the UART (library source, bridge.h): 37 per start of the sketch that the router
+heard, 0 when the router never heard one. scripts/*.tcl ran through the board's own OpenOCD, as mcuprobe.py runs
+it, without halting the core: pcsr.tcl samples the program counter (DWT_PCSR) 24 times, rstf.tcl reads the
+STM32U585's reset flags (RCC_CSR, RM0456: 27 BORRSTF power-on or brown-out, 26 PINRSTF the NRST pin) and
+rstf-clear.tcl clears them (RMVF). scripts/host-restarts.sh is the loop of consecutive restarts. Paths on the
+bench host are shortened to $R (this record's directory there) and $REPO in the copies here; the full directory
+is on the bench host under ~/edge-efficiency-lab-trials/2707241677/bridge-reboot-2026-11-18T0335Z/.
+
+What was done, in order, and the log that holds it:
+
+  mcu-after-powercycle  The board as found, after a CBUS2 power cycle at about 02:58 by the session of #85 and no
+                        upload since: eel_state `method eel_state not available`; the Bridge sketch's probe block
+                        at 0x2001a4ec with millis 0 and loops 0 in both reads; the PC at 0x08018324 in 24 of 24
+                        samples.
+  linux-side            The router's, its monitor's and arduino-app-cli's unit files, /opt/openocd's scripts and
+                        config (SRST is gpiochip1 line 38; the router's unit drives line 37 low before it starts
+                        and line 70 high after), package versions.
+  e1-upload-bridge      Upload, Immediate. eel_state answers: millis 6388, then 8617. Located at 0x2001a4ec.
+  e2-router-restart     `systemctl restart arduino-router` alone: eel_state not available, while the block's
+                        clock and loop count go on (79367/36056, then 86555/39324, 89996/40887).
+  e4-reset-router-up    arduino-reset.sh with the router running: eel_state answers again, millis 6346.
+  e3-reboot             `systemctl reboot` (03:41:02) with the console recorded (console-reboot-excerpt.ndjson):
+                        eel_state not available, no `invalid packet` line this boot, the block at millis 0 and
+                        loops 0, the PC at 0x08018324 24 of 24. Reset flags read BOR and PIN (not cleared before).
+  e3b-reboot-flags      Reset with the router up (answers, millis 6346), flags cleared and read clear, reboot:
+                        flags BOR and PIN; not available; millis 0, loops 0.
+  e5-independent        firmware/uno_q_wake uploaded, located at 0x2001906c; flags cleared; reboot. Before:
+                        millis 71438, loops 64928. After, Linux uptime about 23 s: millis 29743, then 32162;
+                        flags BOR and PIN.
+  e6-powercycle-indep.  The same across a CBUS2 power cycle: flags BOR and PIN; millis 30944, then 33371.
+  e7-powercycle-bridge  The Bridge sketch, Immediate, uploaded and answering (millis 6392); flags cleared; CBUS2
+                        power cycle: flags BOR and PIN; not available; millis 0, loops 0.
+  f1-wait-for-linux     The Bridge sketch built Wait for Linux and uploaded: answers, millis 6414, then 8639.
+  f2, f3                Five consecutive reboots (host-restarts.sh reboot 3, then 2): each with flags cleared
+                        before and BOR and PIN after, eel_state polled once a second from adb's return.
+  f4-wait-powercycles   Three consecutive CBUS2 power cycles, the same way.
+  f5-wait-router-rest.  The Wait for Linux build, router restarted alone: not available, loops going on (13149);
+                        arduino-reset.sh: answers, millis 6377.
+  f6-cycle-adb          host/cycle.py --control adb, 3 cycles, `-- --probe rpc --arm-ms 20000 --uart-wakeup
+                        enabled`, --alarm-s 60 --observe-s 5, default --settle-s 10, the board's tools as
+                        merged (eel-trials/repo, checksums equal to 1335d12's). Wait for Linux build.
+  f7-cycle-adb-immed.   The same with the Immediate build uploaded, 2 cycles.
+  f8-restore-wait       The Wait for Linux build uploaded again.
+  g1-settle0-mainline   As f6 with --settle-s 0 and the tools as merged, 2 cycles.
+  g2-settle0-wait       As g1 with target/*.py as changed by this issue, copied to eel-trials/scratch-78/target
+                        (checksums in the log), 3 cycles.
+  g3-settle0-final      As g2, 2 cycles, with target/*.py as committed in 0627b53 (after review cleanups to the
+                        file run in g2; checksums in the log).
+  h1-rebuild            The rebuild and the hashes above.
+  h2-core-bytes         16 words of flash at 0x08018314 read from the board, against the host's core 1.1.0 ELF:
+                        equal; 0x08018324 is the `wfi` of arch_cpu_idle in that ELF.
+
+The cycle directories hold summary.json, cycles.ndjson and each trial's trial.ndjson as pulled; suspend.json and
+suspend.err are on the bench host only.

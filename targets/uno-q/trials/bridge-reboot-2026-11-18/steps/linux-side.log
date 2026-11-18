@@ -1,0 +1,150 @@
+=== 2026-11-18T03:33:26.3NZ $ adb -s 2707241677 shell 'systemctl cat arduino-router.service arduino-router-serial.service arduino-app-cli.service; ls -la /opt/openocd/bin/; cat /opt/openocd/bin/arduino-reset.sh; gpioinfo -c /dev/gpiochip1 2>&1 | sed -n "1p;70,74p"; gpioinfo 2>&1 | grep -iE "stm|mcu|reset|boot|nrst|swd" ; dpkg -l | grep -iE "arduino|router"'
+# /etc/systemd/system/arduino-router.service
+[Unit]
+Description=Arduino Router Service
+After=network-online.target
+Wants=network-online.target
+Requires=
+
+[Service]
+# Put the micro in a ready state.
+ExecStartPre=-/usr/bin/gpioset -c /dev/gpiochip1 -t0 37=0
+ExecStart=/usr/bin/arduino-router --unix-port /var/run/arduino-router.sock --serial-port /dev/ttyHS1 --serial-baudrate 115200
+# End the boot animation after the router is started.
+ExecStartPost=/usr/bin/gpioset -c /dev/gpiochip1 -t0 70=1
+StandardOutput=journal
+StandardError=journal
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+
+# /etc/systemd/system/arduino-router-serial.service
+[Unit]
+Description=Proxy for the Arduino Router Monitor to ttyGS0 serial
+After=network-online.target arduino-router.service
+Wants=network-online.target arduino-router.service
+Requires=arduino-router.service
+
+[Service]
+ExecStart=/usr/bin/socat file:/dev/ttyGS0,raw,echo=0,b9600,crtscts=0 tcp:127.0.0.1:7500
+StandardOutput=journal
+StandardError=journal
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+
+# /etc/systemd/system/arduino-app-cli.service
+[Unit]
+Description=Arduino App CLI daemon Service
+After=network-online.target docker.service arduino-router.service
+Wants=network-online.target docker.service arduino-router.service
+
+[Service]
+ExecStart=/usr/bin/arduino-app-cli daemon --port 8800 --log-level error
+User=arduino
+Group=arduino
+Environment="ARDUINO_ROUTER_SOCKET=/var/run/arduino-router.sock"
+StandardOutput=journal
+StandardError=journal
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+total 14120
+drwxr-xr-x 2 root root     4096 Nov 27  2025 .
+drwxr-xr-x 4 root root     4096 Nov 27  2025 ..
+-rwxrwxr-x 1 root root      193 Nov 27  2025 arduino-debug.sh
+-rwxrwxr-x 1 root root      593 Nov 27  2025 arduino-flash.sh
+-rwxrwxr-x 1 root root      210 Nov 27  2025 arduino-reset.sh
+-rwxrwxr-x 1 root root 14435552 Nov 27  2025 openocd
+#!/bin/bash
+
+INSTALL_PATH=$(dirname "$(readlink -f $0)")/..
+CMDS="reset_config srst_only srst_push_pull; init; reset; shutdown"
+
+$INSTALL_PATH/bin/openocd -d2 -s ${INSTALL_PATH} -f openocd_gpiod.cfg -c "$CMDS"
+gpiochip1 - 127 lines:
+	line  68:	unnamed         	input
+	line  69:	unnamed         	input
+	line  70:	unnamed         	output
+	line  71:	unnamed         	output
+	line  72:	unnamed         	input
+ii  adbd                                 34.0.5-12arduino3                    arm64        Android Debug Bridge daemon
+ii  android-libbase:arm64                1:34.0.5-12arduino3                  arm64        Android base library
+ii  android-libcutils:arm64              1:34.0.5-12arduino3                  arm64        Android utils library for C
+ii  android-liblog:arm64                 1:34.0.5-12arduino3                  arm64        Android NDK logger interfaces
+ii  arduino-app-cli                      0.6.8                                arm64        Arduino app cli
+ii  arduino-app-lab                      0.2.4                                arm64        Arduino App Lab
+ii  arduino-cli                          1.3.1                                arm64        Arduino CLI
+ii  arduino-router                       0.5.3                                arm64        Arduino application router
+--- exit 0
+=== 2026-11-18T03:33:32.3NZ $ adb -s 2707241677 shell 'cat /opt/openocd/openocd_gpiod.cfg; cat /opt/openocd/bin/arduino-flash.sh /opt/openocd/bin/arduino-debug.sh; gpioinfo -c /dev/gpiochip1 2>&1 | sed -n "30,45p"; gpioinfo -c /dev/gpiochip1 37 2>&1; ls /dev/gpiochip*; for c in /dev/gpiochip*; do gpiodetect 2>/dev/null; break; done'
+adapter driver linuxgpiod
+
+adapter gpio srst 38 -chip 1
+adapter gpio swclk 26 -chip 1
+adapter gpio swdio 25 -chip 1
+adapter gpio trst 38 -chip 1
+
+transport select swd
+source [find stm32u5x.cfg]
+#!/bin/bash
+
+INSTALL_PATH=$(dirname "$(readlink -f $0)")/..
+
+if [ $# -eq 2 ] ; then
+	ZEPHYR=$1
+	SKETCH=$2
+elif [ $# -eq 1 ] ; then
+	SKETCH=$1
+else
+	echo "Usage: $0 [zephyr.elf] sketch.elf-zsk.bin"
+	exit 1
+fi
+
+CMDS="reset_config srst_only srst_push_pull; init; reset; halt; flash info 0"
+if [ -z "$ZEPHYR" ] ; then
+	echo
+	echo WARNING: Only flashing the sketch, not the Zephyr core
+	echo
+else
+	CMDS+="; flash write_image erase $ZEPHYR"
+fi
+CMDS+="; flash write_image erase $SKETCH 0x80F0000 bin; reset; shutdown"
+
+$INSTALL_PATH/bin/openocd -d2 -s ${INSTALL_PATH} -f openocd_gpiod.cfg -c "$CMDS"
+#!/bin/bash
+
+INSTALL_PATH=$(dirname "$(readlink -f $0)")/..
+CMDS="reset_config srst_only srst_push_pull; init"
+
+$INSTALL_PATH/bin/openocd -d2 -s ${INSTALL_PATH} -f openocd_gpiod.cfg -c "$CMDS"
+	line  28:	unnamed         	input
+	line  29:	unnamed         	input
+	line  30:	unnamed         	input
+	line  31:	unnamed         	input
+	line  32:	unnamed         	input
+	line  33:	unnamed         	input
+	line  34:	unnamed         	input
+	line  35:	unnamed         	input
+	line  36:	unnamed         	input active-low consumer=Volume Down
+	line  37:	unnamed         	output
+	line  38:	unnamed         	input
+	line  39:	unnamed         	output consumer=red:panic
+	line  40:	unnamed         	output consumer=green:wlan
+	line  41:	unnamed         	output consumer=red:user
+	line  42:	unnamed         	output consumer=green:user
+	line  43:	unnamed         	input
+gpiochip1 37	unnamed         	output
+/dev/gpiochip0
+/dev/gpiochip1
+/dev/gpiochip2
+gpiochip0 [1c40000.spmi:pmic@0:gpio@c000] (10 lines)
+gpiochip1 [500000.pinctrl] (127 lines)
+gpiochip2 [a7c0000.pinctrl] (19 lines)
+--- exit 0

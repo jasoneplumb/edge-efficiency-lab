@@ -1,0 +1,29 @@
+=== 2026-11-18T03:43:41.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; printf "%s\n" "$PW" | sudo -S -p "" /opt/openocd/bin/arduino-reset.sh 2>&1 | tail -1; sleep 6; python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state'
+shutdown command invoked
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 6346, 2864, 0, 0], "raw": "940101c096ce5eed000302cd18cacd0b300000", "elapsed_ms": 8.4}
+--- exit 0
+=== 2026-11-18T03:43:48.3NZ $ $R/ocd rstf-clear
+      1 RCC_CSR_BEFORE 0x0c004400
+      1 RCC_CSR_AFTER 0x00004400
+--- exit 0
+=== 2026-11-18T03:43:49.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x00004400 flags {}
+--- exit 0
+=== 2026-11-18T03:43:49.3NZ $ adb -s 2707241677 shell python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state; printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; cat /proc/sys/kernel/random/boot_id; printf "%s\n" "$PW" | sudo -S -p "" systemctl reboot'
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 7763, 3508, 0, 0], "raw": "940101c096ce5eed000302cd1e53cd0db40000", "elapsed_ms": 8.5}
+808c2700-e484-4537-a2bd-5976d53ae54a
+--- exit 0
+=== 2026-11-18T03:44:26.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0
+=== 2026-11-18T03:44:26.3NZ $ $R/check 0x2001a4ec
+uptime 23.88 42.18 boot_id 6e9d8072-bfd6-47ca-9c11-d147a64eb9e4 utc 03:44:11
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 2.9}
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 1.6}
+[   14.763878] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   14.914001] uno-q arduino-router[571]: 2026/11/18 03:44:02 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 0
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [28286303686, 28345744624], "millis": [0, 0], "loops": 0, "fired": 0, "variant": 2}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [30739850664, 30798892331], "millis": [0, 0], "loops": 0, "fired": 0, "variant": 2}
+uptime_end 30.90 65.35
+--- exit 0

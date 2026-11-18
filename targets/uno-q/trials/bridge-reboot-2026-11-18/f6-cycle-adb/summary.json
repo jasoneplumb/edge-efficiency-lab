@@ -1,0 +1,62 @@
+{
+  "type": "summary",
+  "serial": "2707241677",
+  "mode": "s2idle",
+  "out": "$R/f6-cycle-adb",
+  "control": "adb",
+  "host": null,
+  "reboot_between_trials": true,
+  "trial_options": [
+    "--probe",
+    "rpc",
+    "--arm-ms",
+    "20000",
+    "--uart-wakeup",
+    "enabled"
+  ],
+  "same_boot": false,
+  "boot_ids": [
+    "290d0e24-c70b-484b-a112-7463a2a744b2",
+    "97d35ce4-b056-46e0-9adb-d2c32b03a779",
+    "085625c0-4a98-444c-8f50-3bc1751f6e7e"
+  ],
+  "cycles_requested": 3,
+  "cycles_attempted": 3,
+  "cycles_passed": 3,
+  "pass": true,
+  "stopped": "completed",
+  "timed_out": false,
+  "first_failure": null,
+  "trials": [
+    {
+      "cycle": 1,
+      "name": "2026-11-18T035838Z-s2idle-rtc60-cycle001",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.447734784,
+      "time_to_drop_s": 2.623,
+      "time_to_return_s": 55.724,
+      "time_to_verdict_s": null,
+      "boot_id": "290d0e24-c70b-484b-a112-7463a2a744b2"
+    },
+    {
+      "cycle": 2,
+      "name": "2026-11-18T035943Z-s2idle-rtc60-cycle002",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.416423534,
+      "time_to_drop_s": 2.644,
+      "time_to_return_s": 55.745,
+      "time_to_verdict_s": null,
+      "boot_id": "97d35ce4-b056-46e0-9adb-d2c32b03a779"
+    },
+    {
+      "cycle": 3,
+      "name": "2026-11-18T040049Z-s2idle-rtc60-cycle003",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.494339732,
+      "time_to_drop_s": 2.657,
+      "time_to_return_s": 57.785,
+      "time_to_verdict_s": null,
+      "boot_id": "085625c0-4a98-444c-8f50-3bc1751f6e7e"
+    }
+  ]
+}

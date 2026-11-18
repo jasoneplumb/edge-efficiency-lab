@@ -1,0 +1,41 @@
+=== 2026-11-18T03:45:11.3NZ $ arduino-cli compile --fqbn arduino:zephyr:unoq:wait_linux_boot=no --output-dir $R/build-independent-immediate targets/uno-q/firmware/uno_q_wake 2>&1 | tail -2 && shasum -a 256 targets/uno-q/firmware/uno_q_wake/uno_q_wake.ino && arduino-cli upload -p /dev/cu.usbmodem27072416772 --fqbn arduino:zephyr:unoq:wait_linux_boot=no --input-dir $R/build-independent-immediate targets/uno-q/firmware/uno_q_wake 2>&1 | tail -3
+Sketch uses 75588 bytes (9%) of program storage space. Maximum is 786432 bytes.
+Global variables use 31069 bytes (11%) of dynamic memory, leaving 231075 bytes for local variables. Maximum is 262144 bytes.
+c3514f0f44384b4c9c8d9fa01ad1a05fbe5a43622b392dc8917ef90e16f270a7  targets/uno-q/firmware/uno_q_wake/uno_q_wake.ino
+xPSR: 0xf9000000 pc: 0x08007d58 msp: 0x2000a8b0
+shutdown command invoked
+New upload port: /dev/cu.usbmodem27072416772 (serial)
+--- exit 0
+=== 2026-11-18T03:45:48.3NZ $ $R/ocd rstf-clear
+      1 RCC_CSR_BEFORE 0x0c004400
+      1 RCC_CSR_AFTER 0x00004400
+--- exit 0
+=== 2026-11-18T03:45:49.3NZ $ $R/check
+uptime 106.03 349.34 boot_id 6e9d8072-bfd6-47ca-9c11-d147a64eb9e4 utc 03:45:49
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 1.6}
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 1.6}
+[   14.763878] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   14.914001] uno-q arduino-router[571]: 2026/11/18 03:44:02 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 0
+{"ok": true, "failure": null, "addr": "0x2001906c"}
+uptime_end 165.09 527.82
+--- exit 0
+=== 2026-11-18T03:46:55.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; cat /proc/uptime; printf "%s\n" "$PW" | sudo -S -p "" python3 /home/arduino/eel-trials/repo/mcuprobe.py read 0x2001906c; date -u +%H:%M:%S; printf "%s\n" "$PW" | sudo -S -p "" systemctl reboot'
+172.10 555.72
+{"source": "debug", "addr": "0x2001906c", "ok": true, "failure": null, "detail": null, "boottime_ns": [172682395845, 172740780303], "millis": [71438, 71441], "loops": 64928, "fired": 0, "variant": 1}
+03:46:55
+--- exit 0
+=== 2026-11-18T03:47:26.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0
+=== 2026-11-18T03:47:27.3NZ $ $R/check 0x2001906c
+uptime 18.73 27.74 boot_id c85108dd-56b8-4844-91bc-9c3156328f82 utc 03:47:12
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 2.9}
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 1.7}
+[   15.121151] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.298726] uno-q arduino-router[571]: 2026/11/18 03:47:08 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 0
+{"source": "debug", "addr": "0x2001906c", "ok": true, "failure": null, "detail": null, "boottime_ns": [22935101813, 22991070667], "millis": [29743, 29747], "loops": 27024, "fired": 0, "variant": 1}
+{"source": "debug", "addr": "0x2001906c", "ok": true, "failure": null, "detail": null, "boottime_ns": [25358356916, 25415718218], "millis": [32162, 32168], "loops": 29224, "fired": 0, "variant": 1}
+uptime_end 25.52 44.71
+--- exit 0

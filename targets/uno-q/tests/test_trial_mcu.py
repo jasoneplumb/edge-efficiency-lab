@@ -122,7 +122,9 @@ class FakeDebug:
 ALL = ['--probe', 'debug', '--probe', 'rpc', '--arm-ms', '20000', '--alarm-s', '60', '--uart-wakeup', 'enabled']
 
 
-class McuTrialTest(unittest.TestCase):
+class McuTrialCase(unittest.TestCase):
+    """One trial against McuTarget, and what it wrote; no tests of its own, so other files can build on it."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(lambda: self.tmp.cleanup())
@@ -148,6 +150,8 @@ class McuTrialTest(unittest.TestCase):
     def failed(self, verdict):
         return {k for k, ok in verdict['checks'].items() if not ok}
 
+
+class McuTrialTest(McuTrialCase):
     def test_no_option_leaves_the_trial_as_it_was(self):
         _, verdict, log, target = self.trial()
         self.assertEqual(list(verdict['checks']), LINUX)
@@ -277,7 +281,7 @@ class McuTrialTest(unittest.TestCase):
             ('debug probe unreadable', dict(debug=[reading('debug', 0, 0, ok=False)]), 'debug_probe_before'),
             ('debug probe not found', dict(locate=trial.mcuprobe.ProbeFailure('probe-not-found', 'none live')),
              'debug_probe_before'),
-            ('rpc probe unanswered', dict(rpc=[reading('rpc', 0, 0, ok=False, failure='connect')]), 'rpc_probe_before'),
+            ('rpc probe unanswered', dict(rpc=[reading('rpc', 0, 0, ok=False, failure='timeout')]), 'rpc_probe_before'),
             ('a second arm refused', dict(arm=arm_answer(0)), 'mcu_armed'),
             ('the attribute does not take', dict(uart_sticks=False), 'uart_wakeup_set'),
             ('no router running', dict(ttys=()), 'uart_wakeup_set'),

@@ -1,0 +1,84 @@
+=== 2026-11-18T03:51:55.3NZ $ $R/ocd rstf-clear
+      1 RCC_CSR_BEFORE 0x0c004400
+      1 RCC_CSR_AFTER 0x00004400
+--- exit 0
+=== 2026-11-18T03:51:55.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; cat /proc/sys/kernel/random/boot_id; printf "%s\n" "$PW" | sudo -S -p "" systemctl reboot'
+7c0534dc-942e-48ff-8cce-3ffb55a27b19
+--- exit 0
+adb back after 29 s (host clock, from the restart command)
+=== 2026-11-18T03:52:24.3NZ $ adb -s 2707241677 shell 'for k in $(seq 1 90); do r=$(python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state); case "$r" in *"\"ok\": true"*) echo "first ok at uptime $(cut -d" " -f1 /proc/uptime) after $k polls"; echo "$r"; exit 0;; esac; sleep 1; done; echo "no answer in 90 polls, uptime $(cut -d" " -f1 /proc/uptime)"; echo "$r"; exit 1'
+first ok at uptime 23.97 after 7 polls
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 30679, 522, 0, 0], "raw": "940101c096ce5eed000302cd77d7cd020a0000", "elapsed_ms": 8.1}
+--- exit 0
+=== 2026-11-18T03:52:32.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0
+=== 2026-11-18T03:52:32.3NZ $ $R/check 0x2001a4ec
+uptime 24.63 42.36 boot_id 3ac489f1-d928-4fc1-882d-cba8d0086c73 utc 03:52:18
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 31573, 928, 0, 0], "raw": "940101c096ce5eed000302cd7b55cd03a00000", "elapsed_ms": 7.1}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 33789, 1935, 0, 0], "raw": "940101c096ce5eed000302cd83fdcd078f0000", "elapsed_ms": 7.7}
+[   15.332936] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.479613] uno-q arduino-router[577]: 2026/11/18 03:52:08 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 37
+[   22.755339] uno-q arduino-router[577]: 2026/11/18 03:52:16 ERROR Error in connection err="invalid packet, expected array, got: int8"
+[   22.757651] uno-q arduino-router[577]: 2026/11/18 03:52:16 ERROR Error in connection err="invalid packet, expected array, got: int8"
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [29050915664, 29109959518], "millis": [35851, 35856], "loops": 2874, "fired": 0, "variant": 2}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [31495080976, 31556432278], "millis": [38293, 38298], "loops": 3983, "fired": 0, "variant": 2}
+uptime_end 31.64 65.89
+--- exit 0
+=== 2026-11-18T03:52:39.3NZ $ $R/ocd rstf-clear
+      1 RCC_CSR_BEFORE 0x0c004400
+      1 RCC_CSR_AFTER 0x00004400
+--- exit 0
+=== 2026-11-18T03:52:40.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; cat /proc/sys/kernel/random/boot_id; printf "%s\n" "$PW" | sudo -S -p "" systemctl reboot'
+3ac489f1-d928-4fc1-882d-cba8d0086c73
+--- exit 0
+adb back after 29 s (host clock, from the restart command)
+=== 2026-11-18T03:53:09.3NZ $ adb -s 2707241677 shell 'for k in $(seq 1 90); do r=$(python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state); case "$r" in *"\"ok\": true"*) echo "first ok at uptime $(cut -d" " -f1 /proc/uptime) after $k polls"; echo "$r"; exit 0;; esac; sleep 1; done; echo "no answer in 90 polls, uptime $(cut -d" " -f1 /proc/uptime)"; echo "$r"; exit 1'
+first ok at uptime 23.73 after 7 polls
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 30458, 421, 0, 0], "raw": "940101c096ce5eed000302cd76facd01a50000", "elapsed_ms": 7.7}
+--- exit 0
+=== 2026-11-18T03:53:17.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0
+=== 2026-11-18T03:53:17.3NZ $ $R/check 0x2001a4ec
+uptime 24.39 43.31 boot_id 12d15d50-46a9-49b5-a0a3-4119e00577c1 utc 03:52:20
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 31358, 830, 0, 0], "raw": "940101c096ce5eed000302cd7a7ecd033e0000", "elapsed_ms": 10.1}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 33588, 1843, 0, 0], "raw": "940101c096ce5eed000302cd8334cd07330000", "elapsed_ms": 8.0}
+[   14.847863] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.005374] uno-q arduino-router[565]: 2026/11/18 03:52:11 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 37
+[   22.736704] uno-q arduino-router[565]: 2026/11/18 03:52:18 ERROR Error in connection err="invalid packet, expected array, got: int8"
+[   22.743277] uno-q arduino-router[565]: 2026/11/18 03:52:18 ERROR Error in connection err="invalid packet, expected array, got: int8"
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [28830852904, 28894068217], "millis": [35652, 35659], "loops": 2783, "fired": 0, "variant": 2}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [31258524101, 31319246237], "millis": [38079, 38083], "loops": 3886, "fired": 0, "variant": 2}
+uptime_end 31.40 66.75
+--- exit 0
+=== 2026-11-18T03:53:24.3NZ $ $R/ocd rstf-clear
+      1 RCC_CSR_BEFORE 0x0c004400
+      1 RCC_CSR_AFTER 0x00004400
+--- exit 0
+=== 2026-11-18T03:53:25.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; cat /proc/sys/kernel/random/boot_id; printf "%s\n" "$PW" | sudo -S -p "" systemctl reboot'
+12d15d50-46a9-49b5-a0a3-4119e00577c1
+--- exit 0
+adb back after 31 s (host clock, from the restart command)
+=== 2026-11-18T03:53:56.3NZ $ adb -s 2707241677 shell 'for k in $(seq 1 90); do r=$(python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state); case "$r" in *"\"ok\": true"*) echo "first ok at uptime $(cut -d" " -f1 /proc/uptime) after $k polls"; echo "$r"; exit 0;; esac; sleep 1; done; echo "no answer in 90 polls, uptime $(cut -d" " -f1 /proc/uptime)"; echo "$r"; exit 1'
+first ok at uptime 23.47 after 5 polls
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 30185, 297, 0, 0], "raw": "940101c096ce5eed000302cd75e9cd01290000", "elapsed_ms": 7.0}
+--- exit 0
+=== 2026-11-18T03:54:01.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0
+=== 2026-11-18T03:54:02.3NZ $ $R/check 0x2001a4ec
+uptime 24.15 41.49 boot_id b1991036-69e2-404b-9fd1-abc16fa82346 utc 03:52:23
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 31089, 708, 0, 0], "raw": "940101c096ce5eed000302cd7971cd02c40000", "elapsed_ms": 7.3}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 33305, 1715, 0, 0], "raw": "940101c096ce5eed000302cd8219cd06b30000", "elapsed_ms": 8.7}
+[   15.191358] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.362299] uno-q arduino-router[578]: 2026/11/18 03:52:14 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 37
+[   22.749374] uno-q arduino-router[578]: 2026/11/18 03:52:21 ERROR Error in connection err="invalid packet, expected array, got: int8"
+[   22.755527] uno-q arduino-router[578]: 2026/11/18 03:52:21 ERROR Error in connection err="invalid packet, expected array, got: int8"
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [28529789415, 28589212175], "millis": [35338, 35342], "loops": 2640, "fired": 0, "variant": 2}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [30973291341, 31031883893], "millis": [37778, 37782], "loops": 3750, "fired": 0, "variant": 2}
+uptime_end 31.13 64.58
+--- exit 0

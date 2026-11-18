@@ -1,4 +1,9 @@
-// Arduino UNO Q, STM32U585. Startup mode = Immediate. DEPENDS ON THE BRIDGE (issues #55, #57).
+// Arduino UNO Q, STM32U585. Startup mode = Wait for Linux: wait_linux_boot=yes (issue #78). DEPENDS ON THE BRIDGE
+// (issues #55, #57). Built Immediate it is lost at every restart of the board: a Linux reboot and a power cycle
+// both reset the STM32, and setup() then sends Bridge.begin()'s one $/reset before the router has opened the UART
+// and waits for its answer for ever, so loop() never runs and no RPC is registered. Wait for Linux holds the sketch
+// in the loader until arduino-router's unit raises the MPU-booted line after the router starts. The router keeps
+// registrations in memory: one restarted on its own forgets them while the sketch runs on; reset the STM32 then.
 // The Bridge variant of uno_q_wake.ino: the same pins, heartbeat, boot marker, D4 arm and wake pulse, the same
 // probe block, and two RPCs. It is NOT the independent sketch of SPEC REQ-011: it needs arduino-router on Linux,
 // Bridge.begin() waits for the router's answer, and it may behave differently while Linux is asleep.

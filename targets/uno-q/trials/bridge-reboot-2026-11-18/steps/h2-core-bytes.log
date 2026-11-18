@@ -1,0 +1,15 @@
+FLASH 0x08018314: 2300b672 8811f383 8f6ff3bf 8f4ff3bf b662bf30 8f6ff3bf b5084770 ff42f7ef 
+0x08018334: e9d1b508 47983104 bd082000 32fff04f 33fff04f bd7cf7f8 bdecf7f8 f7efb508 
+shutdown command invoked
+ 8018314 72b60023 83f31188 bff36f8f bff34f8f  r..#......o...O.
+ 8018324 30bf62b6 bff36f8f 704708b5 eff742ff  0.b...o.pG....B.
+ 8018334 08b5d1e9 04319847 002008bd 4ff0ff32  .....1.G. ..O..2
+ 8018344 4ff0ff33 f8f77cbd f8f7ecbd 08b5eff7  O..3..|.........
+ 8018316:	2300      	movs	r3, #0
+ 8018318:	f383 8811 	msr	BASEPRI, r3
+ 801831c:	f3bf 8f6f 	isb	sy
+ 8018320:	f3bf 8f4f 	dsb	sy
+ 8018324:	bf30      	wfi
+ 8018326:	b662      	cpsie	i
+ 8018328:	Address 0x0000000008018328 is out of bounds.
+

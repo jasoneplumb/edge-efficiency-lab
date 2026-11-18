@@ -1,0 +1,24 @@
+=== 2026-11-18T03:38:29.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'sudo -S -p "" true; P=/home/arduino/eel-trials/repo; cat /proc/uptime; sudo python3 $P/mcuprobe.py read 0x2001a4ec; python3 $P/bridge_rpc.py eel_state; sudo systemctl restart arduino-router; sleep 6; cat /proc/uptime; python3 $P/bridge_rpc.py eel_state; sudo python3 $P/mcuprobe.py read 0x2001a4ec; sleep 3; sudo python3 $P/mcuprobe.py read 0x2001a4ec; journalctl -b --no-pager -u arduino-router --since "-15s" | grep -vE "Registered internal"'
+2358.05 9202.78
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [2358334136176, 2358392352851], "millis": [79367, 79372], "loops": 36056, "fired": 0, "variant": 2}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 79649, 36183, 0, 0], "raw": "940101c096ce5eed000302ce00013721cd8d570000", "elapsed_ms": 7.7}
+2365.03 9229.46
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 1.9}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [2365529970298, 2365587813372], "millis": [86555, 86560], "loops": 39324, "fired": 0, "variant": 2}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [2368973814641, 2369031627449], "millis": [89996, 90001], "loops": 40887, "fired": 0, "variant": 2}
+Nov 18 03:38:30 uno-q arduino-router[581]: 2026/11/18 03:38:30 INFO Accepted connection addr=@
+Nov 18 03:38:30 uno-q arduino-router[581]: 2026/11/18 03:38:30 INFO Connection closed by peer
+Nov 18 03:38:30 uno-q arduino-router[581]: 2026/11/18 03:38:30 INFO Closing listener addr=/var/run/arduino-router.sock
+Nov 18 03:38:30 uno-q arduino-router[581]: 2026/11/18 03:38:30 ERROR Failed to accept connection err="accept unix /var/run/arduino-router.sock: use of closed network connection"
+Nov 18 03:38:30 uno-q systemd[1]: Stopping arduino-router.service - Arduino Router Service...
+Nov 18 03:38:30 uno-q systemd[1]: arduino-router.service: Deactivated successfully.
+Nov 18 03:38:30 uno-q systemd[1]: Stopped arduino-router.service - Arduino Router Service.
+Nov 18 03:38:30 uno-q systemd[1]: Starting arduino-router.service - Arduino Router Service...
+Nov 18 03:38:31 uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+Nov 18 03:38:31 uno-q arduino-router[1297]: 2026/11/18 03:38:31 INFO Listening on Unix socket listen_addr=/var/run/arduino-router.sock
+Nov 18 03:38:31 uno-q arduino-router[1297]: 2026/11/18 03:38:31 INFO Opening serial connection serial=/dev/ttyHS1
+Nov 18 03:38:31 uno-q arduino-router[1297]: 2026/11/18 03:38:31 INFO Opened serial connection serial=/dev/ttyHS1
+Nov 18 03:38:31 uno-q arduino-router[1297]: 2026/11/18 03:38:31 INFO Accepted monitor connection from=127.0.0.1:42824
+Nov 18 03:38:37 uno-q arduino-router[1297]: 2026/11/18 03:38:37 INFO Accepted connection addr=@
+Nov 18 03:38:37 uno-q arduino-router[1297]: 2026/11/18 03:38:37 INFO Connection closed by peer
+--- exit 0

@@ -1,0 +1,7 @@
+=== 2026-11-18T03:58:11.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; s() { printf "%s\n" "$PW" | sudo -S -p "" "$@"; }; P=/home/arduino/eel-trials/repo; python3 $P/bridge_rpc.py eel_state; s systemctl restart arduino-router; sleep 6; python3 $P/bridge_rpc.py eel_state; s python3 $P/mcuprobe.py read 0x2001a4ec; s /opt/openocd/bin/arduino-reset.sh 2>&1 | tail -1; sleep 6; python3 $P/bridge_rpc.py eel_state'
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 51265, 9878, 0, 0], "raw": "940101c096ce5eed000302cdc841cd26960000", "elapsed_ms": 8.1}
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 1.8}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [51630438625, 51689128885], "millis": [58460, 58462], "loops": 13149, "fired": 0, "variant": 2}
+shutdown command invoked
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 6377, 2697, 0, 0], "raw": "940101c096ce5eed000302cd18e9cd0a890000", "elapsed_ms": 8.6}
+--- exit 0

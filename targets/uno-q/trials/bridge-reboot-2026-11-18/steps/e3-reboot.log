@@ -1,0 +1,37 @@
+=== 2026-11-18T03:39:51.3NZ $ $R/check
+uptime 2440.21 9526.59 boot_id cc2115d2-1349-4890-a8c1-355944e32f40 utc 03:39:52
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 60454, 27458, 0, 0], "raw": "940101c096ce5eed000302cdec26cd6b420000", "elapsed_ms": 8.0}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 62676, 28468, 0, 0], "raw": "940101c096ce5eed000302cdf4d4cd6f340000", "elapsed_ms": 8.0}
+[   15.323401] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.507288] uno-q arduino-router[581]: 2026/11/18 02:58:46 INFO Opened serial connection serial=/dev/ttyHS1
+[ 2358.989811] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[ 2359.020384] uno-q arduino-router[1297]: 2026/11/18 03:38:31 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 74
+[ 2278.964137] uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+[ 2379.923808] uno-q arduino-router[1297]: 2026/11/18 03:38:51 ERROR Error in connection err="invalid packet, expected array, got: int8"
+{"ok": true, "failure": null, "addr": "0x2001a4ec"}
+uptime_end 2499.15 9704.62
+--- exit 0
+=== 2026-11-18T03:41:02.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; date -u +%H:%M:%S.%N; printf "%s\n" "$PW" | sudo -S -p "" systemctl reboot'; date -u +%H:%M:%S
+03:41:02.140423156
+03:41:02
+--- exit 0
+=== 2026-11-18T03:41:45.3NZ $ $R/check
+uptime 27.63 55.37 boot_id 808c2700-e484-4537-a2bd-5976d53ae54a utc 03:41:30
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 3.0}
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 1.8}
+[   15.465610] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.648063] uno-q arduino-router[576]: 2026/11/18 03:41:18 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 0
+{"ok": false, "failure": "probe-not-found", "detail": "no live block among 1 candidate(s): [{\"addr\": \"0x2001a4ec\", \"first\": {\"source\": \"debug\", \"addr\": \"0x2001a4ec\", \"ok\": true, \"failure\": null, \"detail\": null, \"boottime_ns\": [86557861858, 86620703476], \"millis\": [0, 0], \"loops\": 0, \"fired\": 0, \"variant\": 2}, \"second\": {\"source\": \"debug\", \"addr\": \"0x2001a4ec\", \"ok\": true, \"failure\": null, \"detail\": null, \"boottime_ns\": [86620906139, 86683401129], \"millis\": [0, 0], \"loops\": 0, \"fired\": 0, \"variant\": 2}}]"}
+uptime_end 86.80 233.14
+--- exit 0
+=== 2026-11-18T03:42:56.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'read -r PW; printf "%s\n" "$PW" | sudo -S -p "" sh /home/arduino/eel-trials/scratch-78/ocd.sh /home/arduino/eel-trials/scratch-78/pcsr.tcl 2>&1 | grep -E "^(DEMCR|DWT|PCSR)" | sort | uniq -c'
+      1 DEMCR 0x01000000
+      1 DEMCR_RESTORED 0x01000000
+      1 DWT_CTRL 0x40000000
+     24 PCSR 0x08018324
+--- exit 0
+=== 2026-11-18T03:43:28.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0

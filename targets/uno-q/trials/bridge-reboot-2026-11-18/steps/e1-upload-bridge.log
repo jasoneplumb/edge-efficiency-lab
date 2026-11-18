@@ -1,0 +1,39 @@
+=== 2026-11-18T03:36:42.3NZ $ arduino-cli compile --fqbn arduino:zephyr:unoq:wait_linux_boot=no --output-dir $R/build-bridge-immediate targets/uno-q/firmware/uno_q_wake_bridge 2>&1 | tail -5 && git rev-parse HEAD && shasum -a 256 targets/uno-q/firmware/uno_q_wake_bridge/uno_q_wake_bridge.ino && arduino-cli upload -p /dev/cu.usbmodem27072416772 --fqbn arduino:zephyr:unoq:wait_linux_boot=no --input-dir $R/build-bridge-immediate targets/uno-q/firmware/uno_q_wake_bridge 2>&1 | tail -8
+Sketch uses 91164 bytes (11%) of program storage space. Maximum is 786432 bytes.
+Global variables use 36493 bytes (13%) of dynamic memory, leaving 225651 bytes for local variables. Maximum is 262144 bytes.
+1335d12e7961c10464ea122d519505203ff2fdd3
+83639271dddbec6ae1b4ca119ff68d2852869de211363f012001ca99bd3e3107  targets/uno-q/firmware/uno_q_wake_bridge/uno_q_wake_bridge.ino
+Info : TZEN = 0 : TrustZone disabled by option bytes
+Info : RDP level 0 (0xAA)
+Info : flash size = 2048 KiB
+Info : flash mode : dual-bank
+[stm32u5.cpu] halted due to breakpoint, current mode: Thread 
+xPSR: 0xf9000000 pc: 0x08007d58 msp: 0x2000a8b0
+shutdown command invoked
+New upload port: /dev/cu.usbmodem27072416772 (serial)
+--- exit 0
+=== 2026-11-18T03:37:17.3NZ $ adb -s 2707241677 shell 'cat /proc/uptime; python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state; sleep 2; python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state; journalctl -b --no-pager -u arduino-router --since "-3min" | tail -15'
+2285.16 8967.96
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 6388, 2883, 0, 0], "raw": "940101c096ce5eed000302cd18f4cd0b430000", "elapsed_ms": 8.1}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 8617, 3896, 0, 0], "raw": "940101c096ce5eed000302cd21a9cd0f380000", "elapsed_ms": 8.1}
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:11 uno-q arduino-router[581]: 2026/11/18 03:37:11 ERROR Error in connection err="invalid packet, expected array, got: int8"
+Nov 18 03:37:17 uno-q arduino-router[581]: 2026/11/18 03:37:17 INFO Accepted connection addr=@
+Nov 18 03:37:17 uno-q arduino-router[581]: 2026/11/18 03:37:17 INFO Connection closed by peer
+Nov 18 03:37:19 uno-q arduino-router[581]: 2026/11/18 03:37:19 INFO Accepted connection addr=@
+Nov 18 03:37:19 uno-q arduino-router[581]: 2026/11/18 03:37:19 INFO Connection closed by peer
+--- exit 0
+=== 2026-11-18T03:37:28.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'cat /proc/uptime; sudo -S -p "" python3 /home/arduino/eel-trials/repo/mcuprobe.py locate; cat /proc/uptime'
+2296.09 9011.03
+{"ok": true, "failure": null, "addr": "0x2001a4ec"}
+2351.09 9175.58
+--- exit 0

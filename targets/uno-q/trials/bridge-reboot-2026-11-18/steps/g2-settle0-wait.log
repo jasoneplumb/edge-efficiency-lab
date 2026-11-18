@@ -1,0 +1,18 @@
+=== 2026-11-18T04:11:52.3NZ $ shasum -a 256 targets/uno-q/target/*.py | sed 's#targets/uno-q/target/##'; adb -s 2707241677 shell 'cd /home/arduino/eel-trials/scratch-78/target && sha256sum *.py'; git diff --stat HEAD -- targets/uno-q/target
+7baacba7bca68344fc0713b66209611fd91d461889c189216a2ff5961919ae29  bridge_rpc.py
+56423d186f04d1998a9e194e4c20327d91cdbe6643449eadbc4ae1381045d413  mcuprobe.py
+a6d7ef4b97388bdfff8adb1a76735cd5818f39dbc952dcd3ce24842c974d67d8  snapshot.py
+e71ef6bd9e81b46dbe28f3593b0648a940539dfa5867a84c4ba9df9c990abfa4  suspend.py
+a5246645a124c42efcaebecbe2b148ec18e6a620e7740e1808d0860e49774a62  trial.py
+7baacba7bca68344fc0713b66209611fd91d461889c189216a2ff5961919ae29  bridge_rpc.py
+56423d186f04d1998a9e194e4c20327d91cdbe6643449eadbc4ae1381045d413  mcuprobe.py
+a6d7ef4b97388bdfff8adb1a76735cd5818f39dbc952dcd3ce24842c974d67d8  snapshot.py
+e71ef6bd9e81b46dbe28f3593b0648a940539dfa5867a84c4ba9df9c990abfa4  suspend.py
+a5246645a124c42efcaebecbe2b148ec18e6a620e7740e1808d0860e49774a62  trial.py
+ targets/uno-q/target/bridge_rpc.py | 22 +++++++++++++-
+ targets/uno-q/target/trial.py      | 62 ++++++++++++++++++++++++++++++++++----
+ 2 files changed, 77 insertions(+), 7 deletions(-)
+--- exit 0
+=== 2026-11-18T04:11:52.3NZ $ python3 targets/uno-q/host/cycle.py s2idle --serial 2707241677 --cycles 3 --settle-s 0 --trial-py /home/arduino/eel-trials/scratch-78/target/trial.py --password-env UNOQ_SUDO --out $R/g2-settle0-wait --alarm-s 60 --observe-s 5 -- --probe rpc --arm-ms 20000 --uart-wakeup enabled 2>&1 | tail -1
+{"type": "summary", "serial": "2707241677", "mode": "s2idle", "out": "$R/g2-settle0-wait", "control": "adb", "host": null, "reboot_between_trials": true, "trial_options": ["--probe", "rpc", "--arm-ms", "20000", "--uart-wakeup", "enabled"], "same_boot": false, "boot_ids": ["77d5e247-73bf-4c35-b905-9804e2633cd6", "f17d0566-c57e-4890-98ee-aa7971cfff4d", "f596696a-aa12-4b03-9027-41a8ae218406"], "cycles_requested": 3, "cycles_attempted": 3, "cycles_passed": 3, "pass": true, "stopped": "completed", "timed_out": false, "first_failure": null, "trials": [{"cycle": 1, "name": "2026-11-18T041152Z-s2idle-rtc60-cycle001", "outcome": "pass", "estimated_suspended_s": 19.430114836, "time_to_drop_s": 2.635, "time_to_return_s": 55.725, "time_to_verdict_s": null, "boot_id": "77d5e247-73bf-4c35-b905-9804e2633cd6"}, {"cycle": 2, "name": "2026-11-18T041248Z-s2idle-rtc60-cycle002", "outcome": "pass", "estimated_suspended_s": 19.530013481, "time_to_drop_s": 8.864, "time_to_return_s": 61.966, "time_to_verdict_s": null, "boot_id": "f17d0566-c57e-4890-98ee-aa7971cfff4d"}, {"cycle": 3, "name": "2026-11-18T041350Z-s2idle-rtc60-cycle003", "outcome": "pass", "estimated_suspended_s": 19.538567856, "time_to_drop_s": 8.846, "time_to_return_s": 61.923, "time_to_verdict_s": null, "boot_id": "f596696a-aa12-4b03-9027-41a8ae218406"}]}
+--- exit 0

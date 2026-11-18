@@ -1,0 +1,29 @@
+=== 2026-11-18T03:48:29.3NZ $ arduino-cli upload -p /dev/cu.usbmodem27072416772 --fqbn arduino:zephyr:unoq:wait_linux_boot=no --input-dir $R/build-bridge-immediate targets/uno-q/firmware/uno_q_wake_bridge 2>&1 | tail -2
+shutdown command invoked
+New upload port: /dev/cu.usbmodem27072416772 (serial)
+--- exit 0
+=== 2026-11-18T03:48:52.3NZ $ adb -s 2707241677 shell python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 6392, 2885, 0, 0], "raw": "940101c096ce5eed000302cd18f8cd0b450000", "elapsed_ms": 8.0}
+--- exit 0
+=== 2026-11-18T03:48:52.3NZ $ $R/ocd rstf-clear
+      1 RCC_CSR_BEFORE 0x0c004400
+      1 RCC_CSR_AFTER 0x00004400
+--- exit 0
+=== 2026-11-18T03:48:53.3NZ $ date -u +%H:%M:%S; BUGHOPPER_SERIAL=DP040T7C ~/edge-efficiency-lab-trials/2707241677/.venv-78/bin/python targets/uno-q/host/bughopper.py power-cycle | cut -c1-120
+03:48:53
+{"tool": "bughopper", "action": "power-cycle", "serial": "DP040T7C", "eeprom_cbus": ["IOMODE", "IOMODE", "IOMODE", "IOMO
+--- exit 0
+=== 2026-11-18T03:49:27.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0
+=== 2026-11-18T03:49:28.3NZ $ $R/check 0x2001a4ec
+uptime 24.70 44.60 boot_id 7c0534dc-942e-48ff-8cce-3ffb55a27b19 utc 03:48:55
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 3.7}
+{"method": "eel_state", "params": [], "ok": false, "failure": "remote-error", "detail": "[2, 'method eel_state not available']", "remote_error": [2, "method eel_state not available"], "result": null, "raw": "9401019202be6d6574686f642065656c5f7374617465206e6f7420617661696c61626c65c0", "elapsed_ms": 1.7}
+[   14.857342] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.004435] uno-q arduino-router[580]: 2026/11/18 03:48:46 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 0
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [29165980144, 29225822123], "millis": [0, 0], "loops": 0, "fired": 0, "variant": 2}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [31594810612, 31653230195], "millis": [0, 0], "loops": 0, "fired": 0, "variant": 2}
+uptime_end 31.75 68.23
+--- exit 0

@@ -1,0 +1,43 @@
+=== 2026-11-18T03:33:48.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'sudo -S -p "" python3 /home/arduino/eel-trials/repo/mcuprobe.py locate; cat /proc/uptime'
+{"ok": false, "failure": "probe-not-found", "detail": "no live block among 1 candidate(s): [{\"addr\": \"0x2001a4ec\", \"first\": {\"source\": \"debug\", \"addr\": \"0x2001a4ec\", \"ok\": true, \"failure\": null, \"detail\": null, \"boottime_ns\": [2131356569844, 2131419366694], \"millis\": [0, 0], \"loops\": 0, \"fired\": 0, \"variant\": 2}, \"second\": {\"source\": \"debug\", \"addr\": \"0x2001a4ec\", \"ok\": true, \"failure\": null, \"detail\": null, \"boottime_ns\": [2131419481539, 2131481481040], \"millis\": [0, 0], \"loops\": 0, \"fired\": 0, \"variant\": 2}}]"}
+2131.60 8364.21
+--- exit 0
+=== 2026-11-18T03:34:54.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'sudo -S -p "" /opt/openocd/bin/openocd -d1 -s /opt/openocd/share/openocd/scripts -s /opt/openocd -f /opt/openocd/openocd_gpiod.cfg -c "init; set d [mrw 0xE000EDFC]; echo \"DEMCR $d\"; mww 0xE000EDFC [expr {$d | 0x01000000}]; echo \"DWT_CTRL [mrw 0xE0001000]\"; for {set i 0} {$i < 16} {incr i} { echo \"PCSR [mrw 0xE000101C]\" }; mww 0xE000EDFC $d; echo \"DEMCR restored [mrw 0xE000EDFC]\"; shutdown" 2>&1 | grep -E "DEMCR|DWT|PCSR|rror"'
+DEMCR 
+--- exit 0
+=== 2026-11-18T03:35:04.3NZ $ printf '%s\n' "$UNOQ_SUDO" | adb -s 2707241677 shell 'sudo -S -p "" sh /home/arduino/eel-trials/scratch-78/ocd.sh /home/arduino/eel-trials/scratch-78/pcsr.tcl 2>&1 | grep -vE "^(Info|Warn) "'
+Open On-Chip Debugger 0.12.0+dev-ge6a2c12f4 (2025-05-22-15:51)
+Licensed under GNU GPL v2
+For bug reports, read
+	http://openocd.org/doc/doxygen/bugs.html
+debug_level: 1
+clock_config
+DEMCR 0x01000000
+DWT_CTRL 0x40000000
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+PCSR 0x08018324
+DEMCR_RESTORED 0x01000000
+shutdown command invoked
+--- exit 0

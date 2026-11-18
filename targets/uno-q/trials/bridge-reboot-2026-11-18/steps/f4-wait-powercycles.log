@@ -1,0 +1,84 @@
+=== 2026-11-18T03:55:52.3NZ $ $R/ocd rstf-clear
+      1 RCC_CSR_BEFORE 0x0c004400
+      1 RCC_CSR_AFTER 0x00004400
+--- exit 0
+=== 2026-11-18T03:55:53.3NZ $ BUGHOPPER_SERIAL=DP040T7C ~/edge-efficiency-lab-trials/2707241677/.venv-78/bin/python $REPO/targets/uno-q/host/bughopper.py power-cycle | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in ("ok", "asserted_ms", "released", "failure")})'
+{'ok': True, 'asserted_ms': 1509.8, 'released': True, 'failure': None}
+--- exit 0
+adb back after 28 s (host clock, from the restart command)
+=== 2026-11-18T03:56:21.3NZ $ adb -s 2707241677 shell 'for k in $(seq 1 90); do r=$(python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state); case "$r" in *"\"ok\": true"*) echo "first ok at uptime $(cut -d" " -f1 /proc/uptime) after $k polls"; echo "$r"; exit 0;; esac; sleep 1; done; echo "no answer in 90 polls, uptime $(cut -d" " -f1 /proc/uptime)"; echo "$r"; exit 1'
+first ok at uptime 23.08 after 5 polls
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 29862, 150, 0, 0], "raw": "940101c096ce5eed000302cd74a6cc960000", "elapsed_ms": 7.4}
+--- exit 0
+=== 2026-11-18T03:56:26.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0
+=== 2026-11-18T03:56:27.3NZ $ $R/check 0x2001a4ec
+uptime 23.75 40.27 boot_id b3c0c732-8a27-4b94-b726-e622b5b943f4 utc 03:54:46
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 30738, 548, 0, 0], "raw": "940101c096ce5eed000302cd7812cd02240000", "elapsed_ms": 7.5}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 32952, 1554, 0, 0], "raw": "940101c096ce5eed000302cd80b8cd06120000", "elapsed_ms": 7.9}
+[   15.213018] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.398836] uno-q arduino-router[581]: 2026/11/18 03:54:38 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 37
+[   22.689366] uno-q arduino-router[581]: 2026/11/18 03:54:45 ERROR Error in connection err="invalid packet, expected array, got: int8"
+[   22.693504] uno-q arduino-router[581]: 2026/11/18 03:54:45 ERROR Error in connection err="invalid packet, expected array, got: int8"
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [28141918373, 28199658061], "millis": [35007, 35012], "loops": 2490, "fired": 0, "variant": 2}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [30589849675, 30648672383], "millis": [37456, 37460], "loops": 3602, "fired": 0, "variant": 2}
+uptime_end 30.75 63.28
+--- exit 0
+=== 2026-11-18T03:56:34.3NZ $ $R/ocd rstf-clear
+      1 RCC_CSR_BEFORE 0x0c004400
+      1 RCC_CSR_AFTER 0x00004400
+--- exit 0
+=== 2026-11-18T03:56:34.3NZ $ BUGHOPPER_SERIAL=DP040T7C ~/edge-efficiency-lab-trials/2707241677/.venv-78/bin/python $REPO/targets/uno-q/host/bughopper.py power-cycle | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in ("ok", "asserted_ms", "released", "failure")})'
+{'ok': True, 'asserted_ms': 1508.5, 'released': True, 'failure': None}
+--- exit 0
+adb back after 29 s (host clock, from the restart command)
+=== 2026-11-18T03:57:03.3NZ $ adb -s 2707241677 shell 'for k in $(seq 1 90); do r=$(python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state); case "$r" in *"\"ok\": true"*) echo "first ok at uptime $(cut -d" " -f1 /proc/uptime) after $k polls"; echo "$r"; exit 0;; esac; sleep 1; done; echo "no answer in 90 polls, uptime $(cut -d" " -f1 /proc/uptime)"; echo "$r"; exit 1'
+first ok at uptime 23.16 after 5 polls
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 29906, 170, 0, 0], "raw": "940101c096ce5eed000302cd74d2ccaa0000", "elapsed_ms": 7.5}
+--- exit 0
+=== 2026-11-18T03:57:08.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0
+=== 2026-11-18T03:57:08.3NZ $ $R/check 0x2001a4ec
+uptime 23.81 40.34 boot_id b39c29d3-281c-4497-b829-c9a45df8ee44 utc 03:54:49
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 30769, 562, 0, 0], "raw": "940101c096ce5eed000302cd7831cd02320000", "elapsed_ms": 7.5}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 32974, 1564, 0, 0], "raw": "940101c096ce5eed000302cd80cecd061c0000", "elapsed_ms": 7.1}
+[   15.497487] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.637483] uno-q arduino-router[591]: 2026/11/18 03:54:41 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 37
+[   22.716222] uno-q arduino-router[591]: 2026/11/18 03:54:48 ERROR Error in connection err="invalid packet, expected array, got: int8"
+[   22.719975] uno-q arduino-router[591]: 2026/11/18 03:54:48 ERROR Error in connection err="invalid packet, expected array, got: int8"
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [28203353581, 28262329363], "millis": [35045, 35049], "loops": 2506, "fired": 0, "variant": 2}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [30655870403, 30714159310], "millis": [37493, 37498], "loops": 3620, "fired": 0, "variant": 2}
+uptime_end 30.82 63.39
+--- exit 0
+=== 2026-11-18T03:57:15.3NZ $ $R/ocd rstf-clear
+      1 RCC_CSR_BEFORE 0x0c004400
+      1 RCC_CSR_AFTER 0x00004400
+--- exit 0
+=== 2026-11-18T03:57:16.3NZ $ BUGHOPPER_SERIAL=DP040T7C ~/edge-efficiency-lab-trials/2707241677/.venv-78/bin/python $REPO/targets/uno-q/host/bughopper.py power-cycle | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in ("ok", "asserted_ms", "released", "failure")})'
+{'ok': True, 'asserted_ms': 1510.1, 'released': True, 'failure': None}
+--- exit 0
+adb back after 28 s (host clock, from the restart command)
+=== 2026-11-18T03:57:44.3NZ $ adb -s 2707241677 shell 'for k in $(seq 1 90); do r=$(python3 /home/arduino/eel-trials/repo/bridge_rpc.py eel_state); case "$r" in *"\"ok\": true"*) echo "first ok at uptime $(cut -d" " -f1 /proc/uptime) after $k polls"; echo "$r"; exit 0;; esac; sleep 1; done; echo "no answer in 90 polls, uptime $(cut -d" " -f1 /proc/uptime)"; echo "$r"; exit 1'
+first ok at uptime 23.12 after 5 polls
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 29879, 158, 0, 0], "raw": "940101c096ce5eed000302cd74b7cc9e0000", "elapsed_ms": 6.4}
+--- exit 0
+=== 2026-11-18T03:57:50.3NZ $ $R/ocd rstf
+      1 RCC_CSR 0x0c004400 flags {BOR PIN}
+--- exit 0
+=== 2026-11-18T03:57:50.3NZ $ $R/check 0x2001a4ec
+uptime 23.78 41.70 boot_id 290d0e24-c70b-484b-a112-7463a2a744b2 utc 03:54:52
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 30747, 552, 0, 0], "raw": "940101c096ce5eed000302cd781bcd02280000", "elapsed_ms": 7.4}
+{"method": "eel_state", "params": [], "ok": true, "failure": null, "detail": null, "remote_error": null, "result": [1592590339, 2, 32972, 1563, 0, 0], "raw": "940101c096ce5eed000302cd80cccd061b0000", "elapsed_ms": 7.6}
+[   15.217932] uno-q systemd[1]: Started arduino-router.service - Arduino Router Service.
+[   15.344840] uno-q arduino-router[571]: 2026/11/18 03:54:44 INFO Opened serial connection serial=/dev/ttyHS1
+invalid_packet_lines_this_boot 37
+[   22.705693] uno-q arduino-router[571]: 2026/11/18 03:54:51 ERROR Error in connection err="invalid packet, expected array, got: int8"
+[   22.711736] uno-q arduino-router[571]: 2026/11/18 03:54:51 ERROR Error in connection err="invalid packet, expected array, got: int8"
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [28165923530, 28225160457], "millis": [35018, 35023], "loops": 2494, "fired": 0, "variant": 2}
+{"source": "debug", "addr": "0x2001a4ec", "ok": true, "failure": null, "detail": null, "boottime_ns": [30614070404, 30673258216], "millis": [37463, 37467], "loops": 3606, "fired": 0, "variant": 2}
+uptime_end 30.77 64.85
+--- exit 0

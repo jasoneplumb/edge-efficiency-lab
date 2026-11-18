@@ -1825,3 +1825,58 @@ control transfer and a fake port on a fake clock, one class against a
 pseudo-terminal, and single mutations (`docs/VALIDATION.md`). **Neither tool
 has run against the BugHopper, its driver or the board**: the operator's
 session was using them.
+
+## D47 — the Bridge sketch is built to wait for Linux, and the first RPC reading waits for it to register (2026-11-18)
+
+Issue #78. After an upload, `firmware/uno_q_wake_bridge` answered over RPC.
+After the next reboot of Linux it answered `method eel_state not available`
+and kept doing so, which made every trial after the first in a
+`cycle.py --control adb` run fail at its first probe. Measured on 2026-11-18
+(`docs/VALIDATION.md`, `trials/bridge-reboot-2026-11-18/`): a Linux reboot and a
+power cycle both reset the STM32. The sketch, built with the startup mode the
+procedure gives the independent sketch, Immediate, then starts before the
+router has opened the UART. By the library's source, its `Bridge.begin()`
+sends one `$/reset` and waits for the answer with no limit, so `loop()` never
+runs and nothing is registered. Separately, a router restarted on its own
+forgets the sketch's calls while the sketch runs on.
+
+**Decided, the Bridge sketch is built "Wait for Linux"
+(`wait_linux_boot=yes`), and the independent one stays Immediate.** The core's
+loader then holds the sketch until the router's unit raises the line that ends
+the boot animation, after the router has started, which is the mechanism
+Arduino provides for exactly this. It answered after 8 of 8 consecutive
+restarts. Rejected:
+
+- *Uploading after every reboot*, the handoff's instruction until now. It
+  works around the cause and needs the USB port, which a suspend loses (#27).
+- *Resetting the STM32 after the router is up* (`arduino-reset.sh`). It works
+  on `441` and did not on `558`, and it is a step for every caller to remember.
+- *Changing the sketch so it does not block in `setup()`.* The library gives
+  no time limit on a call and no notice when the router restarts. A sketch
+  that registered from a thread of its own, or again and again, would be
+  working against the library rather than with the loader.
+
+The Bridge sketch already depends on Linux (REQ-027 says so). Waiting for it
+costs the sketch's first seconds after a restart, during which it could not
+answer anyway, and the independent sketch of REQ-011 is not touched. The cost
+that is not measured: the loader plays its animation on the LED matrix while
+it waits, so the board's draw just after a restart differs with the build.
+
+**Decided, the first reading over RPC in `trial.py` waits, bounded, for a sketch
+that has not registered yet** (`--rpc-wait-s`, default 30 s, 0 for one try).
+With the loader waiting, the sketch first answered 23.08 to 23.97 s into a boot,
+and `cycle.py` over adb started the next trial 3.5 s after the latest of
+those only because of its settling time. With none, the trial asked at 17.6 s and failed.
+The wait is in the trial and not in the orchestrator: the trial is what needs
+the call, and it is the same after any restart, whoever started the trial.
+Only the two answers a not-yet-registered sketch gives are waited on: no router
+socket, and the router's code 2, `ErrCodeMethodNotAvailable`. A sketch that
+answers wrongly stops the trial at once, as before, and the wait never becomes
+a trial without the probe (REQ-012's rule). The default is a candidate taken
+from eight boots of one unit, with about 6 s to spare. The wait is bounded by
+the sum of its sleeps, so it ends whatever the clocks do, and it comes before
+the RTC alarm is armed, so it cannot use up the backstop.
+
+**Not decided**: what to do about a router restarted on its own. Nothing seen
+restarts it except a reboot, and `Restart=always` in its unit would bring it
+back without the sketch's calls; `arduino-reset.sh` restores them on `441`.

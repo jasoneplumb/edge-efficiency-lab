@@ -23,6 +23,12 @@ whose error is nil. Exit status 0 when `ok`, 1 otherwise.
 variant of the wake sketch. They are not the independent sketch, which has no
 RPC (SPEC REQ-011). A sketch that depends on the Bridge may behave
 differently while Linux is asleep.
+
+The router keeps the methods a sketch registers in memory, per connection, so
+a router that starts again has none until the sketch registers them again
+(issue #78). `unregistered()` names the two answers a board gives while that
+is still to come: no router socket yet, and the router's `method ... not
+available`.
 """
 import argparse
 import json
@@ -41,6 +47,7 @@ VARIANT_BRIDGE = 2
 ARM_STATES = {0: 'idle', 1: 'counting', 2: 'firing'}
 ARM_CODES = {1: 'armed', 0: 'busy', -1: 'out-of-range'}
 ARM_MIN_MS, ARM_MAX_MS = 1000, 120000
+METHOD_NOT_AVAILABLE = 2  # the router's ErrCodeMethodNotAvailable (arduino-router v0.5.3, msgpackrouter/errors.go)
 
 
 class Truncated(ValueError):
@@ -254,7 +261,7 @@ def state(sock=SOCK, timeout=TIMEOUT_S, clock=boottime_ns):
     r = call('eel_state', (), sock, timeout)
     t1 = clock()
     reading = {'source': 'rpc', 'ok': False, 'failure': r['failure'], 'detail': r['detail'],
-               'boottime_ns': [t0, t1], 'rpc_ms': r['elapsed_ms']}
+               'remote_error': r['remote_error'], 'boottime_ns': [t0, t1], 'rpc_ms': r['elapsed_ms']}
     if not r['ok']:
         return reading
     v = r['result']
@@ -270,6 +277,19 @@ def state(sock=SOCK, timeout=TIMEOUT_S, clock=boottime_ns):
         reading.update(ok=True, failure=None, detail=None, variant=v[1], millis=[v[2], v[2]], loops=v[3],
                        fired=v[4], arm_state=ARM_STATES[v[5]])
     return reading
+
+
+def unregistered(reading):
+    """Whether a failed call is what a sketch that has not registered its methods yet gets: True for no router
+    socket (`connect`, the router not started) and for the router's own `method ... not available`, an error whose
+    code is METHOD_NOT_AVAILABLE. Anything else, a sketch that answers wrongly included, is False (issue #78).
+    """
+    if reading.get('ok'):
+        return False
+    if reading.get('failure') == 'connect':
+        return True
+    e = reading.get('remote_error')
+    return reading.get('failure') == 'remote-error' and isinstance(e, list) and e[:1] == [METHOD_NOT_AVAILABLE]
 
 
 def arm(delay_ms, sock=SOCK, timeout=TIMEOUT_S):

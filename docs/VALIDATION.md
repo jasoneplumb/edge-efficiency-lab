@@ -912,3 +912,50 @@ On `558` and on `441`, `eel_state` answered after an upload of `firmware/uno_q_w
 - **`bughopper.py power-cycle`**: exited 0 with every output released (`power-cycle.json`); the board answered on SSH again under a minute later with a new boot ID. The boot ID was read from a terminal and is not in a record.
 - **Not shown on the hardware**: `forced-boot hold` and `power-cycle --into-flashing-mode` through the tool (the scratch script did both); any refusal (a pin not in I/O mode, an action while CBUS0 is held); the release on Ctrl-C or a USB error; `console.py` ending on a lost adapter or a signal. Those have run against fakes only.
 
+
+## The Bridge sketch across a restart of the board (issue #78)
+
+2026-11-18 03:30 to 04:15 UTC, unit `2707241677` on image `20251127-441` (arduino-router 0.5.3), USB power, no power sensor, no Pico 2. Sketches built on the bench host with arduino-cli 1.5.1 and core `arduino:zephyr` 1.1.0, and uploaded with `arduino-cli upload`; nothing else was written to the STM32's flash. Record: `targets/uno-q/trials/bridge-reboot-2026-11-18/`, whose `setup.txt` lists each step and its log. The STM32 was read through the board's own OpenOCD without halting it: the probe block (`target/mcuprobe.py`), the program counter (DWT_PCSR) and the reset flags (RCC_CSR). Nothing here is a power figure. This supersedes the account under #78 in the entry for #77 above, which had no record.
+
+### What happens, measured
+
+| Restart | Sketch, startup mode | Reset flags after | `eel_state` after | Probe block after |
+| --- | --- | --- | --- | --- |
+| router restarted alone (`e2`, `f5`) | Bridge, either | not read | `method eel_state not available` | clock and loop count going on |
+| `systemctl reboot` (`e3`, `e3b`) | Bridge, Immediate | BOR and PIN | not available, 2 of 2 | millis 0, loops 0 |
+| CBUS2 power cycle (`e7`) | Bridge, Immediate | BOR and PIN | not available | millis 0, loops 0 |
+| `systemctl reboot` (`e5`) | independent, Immediate | BOR and PIN | (no RPC) | restarted and running: millis 29743 at Linux uptime about 23 s |
+| CBUS2 power cycle (`e6`) | independent, Immediate | BOR and PIN | (no RPC) | restarted and running |
+| 5 reboots, then 3 power cycles, consecutive (`f2` to `f4`) | Bridge, Wait for Linux | BOR and PIN, 8 of 8 | **answers, 8 of 8** | running |
+
+- **A Linux reboot resets the STM32, and so does a power cycle.** Every reboot and power cycle after the flags were cleared left BORRSTF and PINRSTF set: 12 of 12, 7 reboots and 5 power cycles. By the reference manual (RM0456), BORRSTF is set by a power-on or brown-out reset. The console shows `reboot: Restarting system` followed 0.34 s later by the boot ROM's log, headed `Since Boot(Power On Reset)` (`console-reboot-excerpt.ndjson`). What on the board resets the microcontroller is **not established**: the readings fit the STM32 losing its supply with the rest of the board, and nothing was measured on a rail.
+- **The independent sketch does not run through a reboot; it starts again at once.** Its clock restarted (71438 ms before, 29743 ms after) and its loop ran. Any count it keeps is lost at a reboot or a power cycle. This is a reset that the probe block's clock shows, as D39 expects.
+- **The Bridge sketch, built Immediate, never reaches `loop()` after a restart.** Its probe block stayed at its initial values (millis 0, loops 0) in every read, and the program counter was at `0x08018324` in 24 of 24 samples, twice. That address is the `wfi` in `arch_cpu_idle` of the core's ELF, whose bytes equal the flash read from the board (`h2-core-bytes.log`). The router logged none of the `invalid packet` errors it logs when the sketch's `Bridge.begin()` writes its opening text: 0 on each of those boots, against 37 for each start the router heard. **The mechanism, read from the library's source (Arduino_RouterBridge 0.4.4, `bridge.h`) and consistent with these readings, not observed on the wire:** `setup()` runs before the router has opened the UART; the router started 14.76 to 15.50 s into each of the 14 boots recorded. `Bridge.begin()` sends one `$/reset` and waits for its answer with no time limit, so `setup()` never returns.
+- **A router restarted on its own forgets the sketch's methods while the sketch runs on** (`e2`, `f5`). The router keeps registrations in memory per connection (arduino-router v0.5.3, `msgpackrouter/router.go`). A reset of the STM32 with the router running, `/opt/openocd/bin/arduino-reset.sh`, brought the methods back twice (`e4`, `f5`). On `558` it did not (#78); that difference is not explained.
+- **"Wait for Linux" removes the cause.** The core's loader holds a sketch built with it until a GPIO line from Linux goes high (ArduinoCore-zephyr `loader/main.c`). The router's unit raises gpiochip1 line 70 after the router has started (`linux-side.log`). Built this way, with the binary otherwise identical (`h1-rebuild.log`), the sketch answered after each of 5 consecutive reboots and then 3 consecutive power cycles. It first answered at Linux uptime 23.08 to 23.97 s, about 8 s after the router started. What takes those 8 s is not established; the loader plays an animation after the line goes high, which is a candidate.
+
+### Through the trial tools
+
+- **The issue's case, `host/cycle.py --control adb` with `-- --probe rpc --arm-ms 20000 --uart-wakeup enabled`**, 60 s RTC backstop, default settling time of 10 s:
+  - Wait for Linux build (`f6-cycle-adb`): **3 of 3 passed**, each trial on a boot of its own, each woken by the STM32's arm (suspended 19.42 to 19.49 s).
+  - Immediate build (`f7-cycle-adb-immediate`): trial 1 passed; **trial 2 stopped before the suspend** with `rpc probe before the suspend: remote-error: [2, 'method eel_state not available']`.
+- **The new build alone leaves a race.** In `f6`, trials 2 and 3 began at Linux uptime 27.52 and 27.47 s, 3.5 s after the latest first answer above. It was the settling time that kept them apart. With `--settle-s 0` and the tools as merged (`g1-settle0-mainline`), trial 2 began at 17.59 s and stopped on the same answer.
+- **The bounded wait in `trial.py` closes it** (below). With the changed `target/*.py` copied to a scratch directory on the board, checksums compared, and `--settle-s 0` (`g2-settle0-wait`): **3 of 3 passed**. Trials 2 and 3 began at uptime 17.38 and 17.64 s, each had 7 tries over 6.0 s, and each went on when the sketch answered, at 23.42 and 23.68 s. Each was woken by the arm (suspended 19.43 to 19.54 s). The `trial.py` run there was then cleaned up in review. As committed, with checksums compared, it ran once more (`g3-settle0-final`): **2 of 2 passed**, and trial 2, begun at uptime 19.81 s, had 4 tries over 3.0 s.
+- **For #79, on the board for the first time**: in `f7` and `g1` the changed adb path read the verdict of a trial that stopped before the suspend from a board still on adb. It reported `verdict_fail` with the reason 2.71 and 2.64 s after the start command, which answers that entry's "the issue's own case" candidate twice. Its other candidates were not looked at.
+- One oddity, not followed up: `g1`'s first trial, on a board up 457 s, suspended 16.17 s. As in the others, Linux resumed 20.8 s after the arm; the suspend was entered later.
+
+### The change (D47)
+
+- `firmware/uno_q_wake_bridge`: its header now says it is built `wait_linux_boot=yes` and why. No code changed. The independent sketch stays Immediate (REQ-011).
+- `target/bridge_rpc.py`: `state()`'s reading carries the router's `remote_error`. `unregistered()` is true for the two answers a not-yet-registered sketch gives: `connect` (no router socket), and a remote error with the router's code 2, `ErrCodeMethodNotAvailable`.
+- `target/trial.py`: with `--probe rpc`, the first reading is made again once a second while `unregistered()`, for at most `--rpc-wait-s` (default 30, a candidate; 0 for one try; 0 to 300). It is bounded by the sleeps, which add up to the limit. Any other failure stops the trial at once, as before, and so does that answer once the time is up, with the tries and seconds in the reason. The wait is an `rpc_wait` record and part of the verdict's `mcu.probes.rpc.wait`. The RTC alarm is armed after it. The reading after the suspend is not waited for. The option is refused without `--probe rpc`.
+- `python3 -m unittest discover -s targets/uno-q/tests`: **PASS**, 580 tests, 16 of them new (`test_rpc_wait.py`), on Python 3.15.2. One existing case changed: a `connect` failure no longer stops the trial at the first try, so that case now uses `timeout`. `npx markdownlint-cli2` and `make -C tools test`: **PASS**. No type-checker is configured.
+- **Proving the tests can fail (D5)**: 11 single mutations of the new code against `test_rpc_wait.py`, in a copy of the tree. 10 failed it. The survivor, a bool check on the error code, was redundant and was removed. A hand run, not a CI step.
+
+### Not established
+
+- What resets the STM32 at a reboot, and whether its supply drops.
+- Whether the shipped `442` behaved the same (it cannot be flashed again, #74), and why `arduino-reset.sh` did not restore the sketch on `558`.
+- Whether the sketch registers again after a suspend in which the router restarts. No suspend restarted it here.
+- The independent sketch's outputs across a restart. Only its RAM was read, and no pin was observed.
+- Anything about power: Wait for Linux plays the loader's animation on the LED matrix until the line goes high, so the board's draw in its first seconds after a restart differs between the two builds, unmeasured.

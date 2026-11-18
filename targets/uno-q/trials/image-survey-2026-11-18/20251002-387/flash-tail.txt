@@ -1,0 +1,8 @@
+arduino-unoq-debian-image-20251002-387/disk-sdcard.img.esp
+arduino-unoq-debian-image-20251002-387/flash/
+arduino-unoq-debian-image-20251002-387/flash/prog_firehose_ddr.elf
+arduino-unoq-debian-image-20251002-387/flash/patch0.xml
+arduino-unoq-debian-image-20251002-387/flash/rawprogram0.xml
+arduino-unoq-debian-image-20251002-387/flash/rawprogram0.nouser.xml
+Checking board size and image version. Please connect the board in EDL mode.
+error flashing the board: failed to open GPT file: open ~/Library/Caches/arduino-flasher-cli/extract-2676334242/arduino-unoq-debian-image-20251002-387/flash/gpt_main0.bin: no such file or directory

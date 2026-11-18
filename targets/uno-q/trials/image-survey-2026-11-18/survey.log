@@ -1,0 +1,36 @@
+00:39:22 === 20251127-441
+00:43:58 20251127-441 flash rc=0 The board has been successfully flashed. You can now power-cycle the board (unplug and re-plug). Remember to r
+00:46:36 20251127-441 BUILD_ID=20251127-441 kernel=6.16.7-g0dd6551ae96b mem_sleep=s2idle [deep] cpuidle_driver=psci_idle 
+00:46:36 20251127-441 s2idle: pass True susp 19.56 failed []
+00:46:36 20251127-441 deep: echo: write error: Invalid argument write rc=1 boottime_elapsed_ms=1232 monotonic_elapsed_ms=1234 after success=1 fail=1 errno=-22 
+00:46:36 === 20251229-457
+00:51:14 20251229-457 flash rc=0 The board has been successfully flashed. You can now power-cycle the board (unplug and re-plug). Remember to r
+00:53:56 20251229-457 Binary file ~/edge-efficiency-lab-trials/2707241677/image-survey/20251229-457/info.txt matches 
+00:53:57 20251229-457 s2idle: pass True susp 20.41 failed []
+00:53:57 20251229-457 deep: echo: write error: Invalid argument write rc=1 boottime_elapsed_ms=1254 monotonic_elapsed_ms=1260 after success=1 fail=1 errno=-22 
+00:53:57 === 20260407-523
+00:59:38 20260407-523 flash rc=0 The board has been successfully flashed. You can now power-cycle the board (unplug and re-plug). Remember to r
+01:02:20 20260407-523 BUILD_ID=20260407-523 kernel=6.16.7-g0dd6551ae96b mem_sleep=s2idle [deep] cpuidle_driver=psci_idle 
+01:02:20 20260407-523 s2idle: pass True susp 20.37 failed []
+01:02:21 20260407-523 deep: echo: write error: Invalid argument write rc=1 boottime_elapsed_ms=1282 monotonic_elapsed_ms=1283 after success=1 fail=1 errno=-22 
+01:02:21 === 20251024-412
+01:07:47 20251024-412 flash rc=0 The board has been successfully flashed. You can now power-cycle the board (unplug and re-plug). Remember to r
+01:10:26 20251024-412 BUILD_ID=20251024-412 kernel=6.16.7-g0dd6551ae96b mem_sleep=s2idle [deep] cpuidle_driver=psci_idle 
+01:10:26 20251024-412 s2idle: pass True susp 20.24 failed []
+01:10:26 20251024-412 deep: echo: write error: Invalid argument write rc=1 boottime_elapsed_ms=1246 monotonic_elapsed_ms=1243 after success=1 fail=1 errno=-22 
+01:10:26 === 20251006-395
+01:15:01 20251006-395 flash rc=0 The board has been successfully flashed. You can now power-cycle the board (unplug and re-plug). Remember to r
+01:17:37 20251006-395 BUILD_ID=20251006-395 kernel=6.16.7-g0dd6551ae96b mem_sleep=s2idle [deep] cpuidle_driver=psci_idle 
+01:17:37 20251006-395 s2idle: pass True susp 19.99 failed []
+01:17:37 20251006-395 deep: echo: write error: Invalid argument write rc=1 boottime_elapsed_ms=1275 monotonic_elapsed_ms=1286 after success=1 fail=1 errno=-22 
+01:17:37 === 20251002-387
+01:18:43 20251002-387 flash rc=7 error flashing the board: failed to open GPT file: open ~/Library/Caches/arduino-flasher-cli/
+01:18:46 === 20250807-136
+01:20:02 20250807-136 flash rc=7 error flashing the board: EOF
+01:20:05 SURVEY DONE
+01:20:47 === 20251127-441
+01:24:40 20251127-441 flash rc=0 The board has been successfully flashed. You can now power-cycle the board (unplug and re-plug). Remember to r
+01:27:19 20251127-441 BUILD_ID=20251127-441 kernel=6.16.7-g0dd6551ae96b mem_sleep=s2idle [deep] cpuidle_driver=psci_idle 
+01:27:19 20251127-441 s2idle: pass True susp 20.43 failed []
+01:27:19 20251127-441 deep: echo: write error: Invalid argument write rc=1 boottime_elapsed_ms=1208 monotonic_elapsed_ms=1227 after success=1 fail=1 errno=-22 
+01:27:19 SURVEY DONE

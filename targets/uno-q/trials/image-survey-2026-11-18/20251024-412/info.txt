@@ -1,0 +1,22 @@
+BUILD_ID=20251024-412
+VARIANT_ID=xfce
+kernel=6.16.7-g0dd6551ae96b
+version=Linux version 6.16.7-g0dd6551ae96b (root@e30145dbdc20) (aarch64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 SMP PREEMPT Tue Sep 23 12:46:06 UTC 2025
+cmdline=initrd=b2e2390cfa14e999e59d85244a56b15.16.7-g0dd6551ae96b\initrd.img-6.16.7-g0dd6551ae96b root=UUID=1e44beee-97bc-4099-9b0f-dc233a965b9b clk_ignore_unused pd_ignore_unused audit=0 deferred_probe_timeout=30 systemd.machine_id=ab2e2390cfa14e999e59d85244a56b15
+state=freeze mem disk
+mem_sleep=s2idle [deep]
+cpuidle_driver=psci_idle
+cpuidle_state=WFI s2idle_usage=
+cpuidle_state=cpu-sleep-0 s2idle_usage=0
+psci=PSCIv1.0;SMC Calling Convention v1.1;OSI is supported;Extended StateID format is used;CPU_FREEZE is supported;SYSTEM_SUSPEND is supported;SET_SUSPEND_MODE is supported;
+router=0.5.2 appcli=0.6.2
+gpio_keys_wakeup=enabled
+[    0.000000] psci: probing for conduit method from DT.
+[    0.000000] psci: PSCIv1.0 detected in firmware.
+[    0.000000] psci: Using standard PSCI v0.2 function IDs
+[    0.000000] psci: MIGRATE_INFO_TYPE not supported.
+[    0.000000] psci: SMC Calling Convention v1.1
+[    0.000000] psci: OSI mode supported.
+[    0.000000] psci: [Firmware Bug]: failed to set PC mode: -3
+[    0.028043] cpuidle: using governor menu
+[    0.033362] CPUidle PSCI: Initialized CPU PM domain topology using OSI mode

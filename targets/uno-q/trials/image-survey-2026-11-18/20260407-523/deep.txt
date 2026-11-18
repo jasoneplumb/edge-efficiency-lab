@@ -1,0 +1,7 @@
+mem_sleep: s2idle [deep]
+selected: s2idle [deep]
+before success=1 fail=0
+echo: write error: Invalid argument
+write rc=1
+boottime_elapsed_ms=1282 monotonic_elapsed_ms=1283
+after success=1 fail=1 errno=-22

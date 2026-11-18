@@ -1,0 +1,18 @@
+P1 started 01:36:09
+pulsed CBUS3 206 ms pins 0xe0
+P1 pulse sent 01:36:32 (+23 s)
+P1 pass True susp 21.56
+  voldown irqs 1
+P2 started 01:36:50
+pulsed CBUS3 204 ms pins 0xe0
+P2 pulse sent 01:37:12 (+22 s)
+P2 pass True susp 21.57
+  voldown irqs 2
+P3 started 01:37:30
+pulsed CBUS3 204 ms pins 0xe0
+P3 pulse sent 01:37:52 (+22 s)
+P3 pass True susp 21.7
+  voldown irqs 3
+C1 started 01:38:09
+C1 pass True susp 59.79
+  voldown irqs 3

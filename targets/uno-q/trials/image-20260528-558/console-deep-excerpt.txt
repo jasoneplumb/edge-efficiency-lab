@@ -1,0 +1,32 @@
+Serial console, host seconds then the kernel line. One deep attempt on 20260528-558.
+  2.522 [   99.857301] PM: suspend entry (deep)
+  2.537 [   99.872993] Filesystems sync: 0.011 seconds
+  2.617 [   99.951924] Freezing user space processes
+  2.627 [   99.958551] Freezing user space processes completed (elapsed 0.002 seconds)
+  2.627 [   99.965583] OOM killer disabled.
+  2.634 [   99.968850] Freezing remaining freezable tasks
+  2.640 [   99.974736] Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+  2.661 [   99.982252] printk: Suspending console(s) (use no_console_suspend to debug)
+  3.331 [  100.102199] dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+  3.331 [  100.115150] Disabling non-boot CPUs ...
+  3.347 [  100.118779] psci: CPU3 killed (polled 0 ms)
+  3.368 [  100.126879] psci: CPU2 killed (polled 0 ms)
+  3.385 [  100.134393] psci: CPU1 killed (polled 0 ms)
+  3.390 [  100.139468] Enabling non-boot CPUs ...
+  3.390 [  100.140627] Detected VIPT I-cache on CPU1
+  3.401 [  100.140725] GICv3: CPU1: found redistributor 1 region 0:0x000000000f320000
+  3.407 [  100.140866] CPU1: Booted secondary processor 0x0000000001 [0x51af8014]
+  3.407 [  100.142717] CPU1 is up
+  3.412 [  100.143621] Detected VIPT I-cache on CPU2
+  3.418 [  100.143695] GICv3: CPU2: found redistributor 2 region 0:0x000000000f340000
+  3.423 [  100.143801] CPU2: Booted secondary processor 0x0000000002 [0x51af8014]
+  3.429 [  100.145279] CPU2 is up
+  3.434 [  100.146208] Detected VIPT I-cache on CPU3
+  3.440 [  100.146286] GICv3: CPU3: found redistributor 3 region 0:0x000000000f360000
+  3.445 [  100.146396] CPU3: Booted secondary processor 0x0000000003 [0x51af8014]
+  3.445 [  100.148048] CPU3 is up
+  3.450 [  100.787489] OOM killer enabled.
+  3.460 [  100.790671] Restarting tasks: Starting
+  3.460 [  100.797666] Restarting tasks: Done
+  3.465 [  100.801485] random: crng reseeded on system resumption
+  3.481 [  100.806968] PM: suspend exit

@@ -1,0 +1,13 @@
+Serial console, host seconds since the capture began, then the kernel line. Suspend entry and exit only.
+   1.459 [  203.337794] PM: suspend entry (s2idle)
+   1.631 [  203.495814] printk: Suspending console(s) (use no_console_suspend to debug)
+  24.082 [  204.389950] PM: suspend exit
+  42.010 [  222.313650] PM: suspend entry (s2idle)
+  42.151 [  222.451535] printk: Suspending console(s) (use no_console_suspend to debug)
+  64.623 [  223.362387] PM: suspend exit
+  81.982 [  240.730146] PM: suspend entry (s2idle)
+  82.157 [  240.892758] printk: Suspending console(s) (use no_console_suspend to debug)
+ 104.749 [  241.799184] PM: suspend exit
+ 121.785 [  258.835383] PM: suspend entry (s2idle)
+ 121.952 [  258.986702] printk: Suspending console(s) (use no_console_suspend to debug)
+ 182.646 [  259.901431] PM: suspend exit

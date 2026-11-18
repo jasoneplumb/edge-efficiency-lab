@@ -1,0 +1,8 @@
+arduino-unoq-debian-image-20250807-136/flash_UnoQ/xbl.elf
+arduino-unoq-debian-image-20250807-136/flash_UnoQ/qupv3fw.elf
+arduino-unoq-debian-image-20250807-136/disk-sdcard.img1
+arduino-unoq-debian-image-20250807-136/disk-sdcard.img2
+Checking board size and image version. Please connect the board in EDL mode.
+WARNING: Linux image extract-392888536 does not support user partition preservation. It will not be possible to preserve your data.
+Do you want to proceed and flash extract-392888536 on the board? (yes/no)
+error flashing the board: EOF

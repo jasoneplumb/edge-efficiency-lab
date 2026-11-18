@@ -1,0 +1,8 @@
+flashed "multiimgoem_b" successfully
+flashed "efi" successfully at 41666kB/s
+flashed "rootfs" successfully at 42027kB/s
+flashed "PrimaryGPT" successfully
+flashed "BackupGPT" successfully
+13 patches applied
+partition 0 is now bootable
+The board has been successfully flashed. You can now power-cycle the board (unplug and re-plug). Remember to remove the jumper.

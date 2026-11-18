@@ -786,3 +786,80 @@ Unit `2707241677`, Debian 13.2, kernel `6.16.7-g0dd6551ae96b`, powered over USB-
 - **Seen twice now, not explained**: the first trial of a `cycle.py` run suspended for 16.4 s and the following ones for 19.3 to 19.4 s, in this run and in the ten-trial run of that morning. Both runs began after the board had been idle; whether that is the cause was not tested.
 - **Not shown**: the tolerance failing on the board (a clock that parts by more than 2000 ppm, or a reset; both have run against the fake only); the address fallback refusing a mismatched board; an hour-long trial with the default tolerance.
 
+## The BugHopper, a reflash, seven images, and a wake through VOL_DOWN (issues #77, #74, #28, #14, #11)
+
+2026-11-17 20:57 UTC to 2026-11-18 01:40 UTC, unit `2707241677`, USB power, no power sensor and no Pico 2. An Arduino BugHopper (FT230X USB-to-UART, USB serial `DP040T7C`) was fitted to JCTL by the operator. Nothing here is a power figure. Compact records are under `targets/uno-q/trials/`; console captures and full directories are on the bench host. **The tools used are scratch scripts**, committed as records in `image-survey-2026-11-18/tools/`; none has tests.
+
+### The serial console (#77)
+
+- The board's console is `ttyMSM0` at 115200 with a login prompt. It carries the kernel's messages, the boot ROM's log and a shell.
+- **It survives an s2idle suspend**: in one trial it went quiet at `printk: Suspending console(s)`, printed the held-back lines at resume, and answered a carriage return afterwards. A carriage return sent during the suspend did not wake Linux; `ttyMSM0`'s `power/wakeup` was `disabled`, as found. The `enabled` case was not tried. This first trial's capture is on the bench host only.
+- Read from the datasheet (ABX00156, as fetched 2026-11-17): it is powered only from its own USB connector, takes the target's 1.8 V as a reference input and does not supply the target.
+
+### The four control outputs (#77, #14, #18)
+
+Record: `bughopper-control-lines-2026-11-18/observations.txt`. The FT230X's EEPROM has CBUS0 to CBUS3 in I/O mode; each turns on a MOSFET that pulls one JCTL line low. They were driven from the host by USB vendor requests while the serial driver stayed attached.
+
+| Output | JCTL line, by the schematic | Test | Observed |
+| --- | --- | --- | --- |
+| CBUS0 | `FORCED_USB_BOOT_N` | held low across a reboot | the board enumerated as Qualcomm `QUSB_BULK`: flashing mode with no jumper |
+| CBUS2 | `VBUS_POWER_SWITCH_DISABLE_N` | 1.5 s pulse, board in flashing mode | the board left the bus and was back on adb about 30 s later: a power cycle |
+| CBUS3 | `VOLUME_DOWN_N` | 200 ms pulse, Linux awake | one `KEY_VOLUMEDOWN` press and release 205 ms apart, the interrupt count up by 2, and no reset |
+| CBUS1 | `PM_RESIN_N`, expected | 0.5, 3 and 12 s pulses, board in flashing mode | no visible effect; **unverified** |
+
+- The mapping of outputs to lines is read from the BugHopper pinout drawing against the UNO Q schematic and agrees with what CBUS0, CBUS2 and CBUS3 did.
+- **For #18**: a 200 ms low on VOL_DOWN did not reset this board. That does not settle whether R708 is fitted, only that a pulse of that length is safe here.
+- **For #14**: CBUS2 is a power cycle the host can actuate. It was used more than a dozen times in the image survey below, each time followed by a boot or by flashing mode, as intended.
+
+### Power-off and halt (#14)
+
+- `systemctl poweroff` on USB power: the console shows `reboot: Power down` and, 0.34 s later, the boot ROM's log headed `Since Boot(Power On Reset)`. The board does not stay off. No line gives the power-on reason. Capture on the bench host only.
+- `systemctl halt`: the board was unreachable for about a minute and then booted. **Cause not established.**
+- To remove power safely, an emergency read-only remount (`echo u > /proc/sysrq-trigger` after a sync) left all three filesystems `ro` before the cable was pulled. Done three times.
+
+### `deep` with the console kept on (#28)
+
+One boot of the shipped image with `no_console_suspend`, made through a second boot-loader entry and undone afterwards (both boot-loader files matched their saved copies by SHA-256). The kernel printed nothing between `psci: CPU1 killed` and `Enabling non-boot CPUs`, 21 ms apart. The image has no ftrace, kprobe events or `CONFIG_PM_DEBUG`, so the firmware call's return value cannot be read on it. Capture on the bench host only.
+
+### The reflash and the image survey (#74, #28)
+
+- **Before**: a snapshot, a copy of `/home/arduino`, and compressed raw images of the root and EFI partitions taken read-only, on the bench host. The shipped build, `20251210-442`, is **not offered** by `arduino-flasher-cli` v0.5.4, so it cannot be put back with the tool.
+- **How**: the first flash (`20260528-558`) with a jumper placed by the operator; every later one with CBUS0 held and a CBUS2 power cycle, no hands. All with `--preserve-user`. `/home/arduino` came through all seven flashes that wrote the board (`558`, then `441`, `457`, `523`, `412`, `395`, and `441` again).
+- **Per image**, one s2idle trial through `target/trial.py` with a 20 s RTC alarm and one single-write `deep` attempt (`image-survey-2026-11-18/<build>/`; for `558`, `image-20260528-558/`):
+
+| Build | Kernel | cpuidle driver | arduino-router | s2idle, suspended | `deep` |
+| --- | --- | --- | --- | --- | --- |
+| `20260528-558` | 7.0.0-g122c2c22d838 *(terminal)* | none *(terminal)* | 0.9.0 *(terminal)* | 0.0 s by the clocks, over 21.3 s of wall time; verdict fails | refused, `EINVAL` |
+| `20260407-523` | 6.16.7-g0dd6551ae96b | psci_idle | 0.8.0 | 20.37 s, pass | refused, `EINVAL` |
+| `20251229-457` | 6.16.7-g0dd6551ae96b | psci_idle | 0.5.4 | 20.41 s, pass | refused, `EINVAL` |
+| `20251127-441` | 6.16.7-g0dd6551ae96b | psci_idle | 0.5.3 | 19.56 s and 20.43 s, pass (flashed twice) | refused, `EINVAL` |
+| `20251024-412` | 6.16.7-g0dd6551ae96b | psci_idle | 0.5.2 | 20.24 s, pass | refused, `EINVAL` |
+| `20251006-395` | 6.16.7-g0dd6551ae96b | psci_idle | 0.5.2 | 19.99 s, pass | refused, `EINVAL` |
+| `20251002-387` | not flashed | | | | |
+| `20250807-136` | not flashed | | | | |
+
+- **What backs the `558` row.** Its s2idle cell is from `image-20260528-558/trial.ndjson` and `suspend.json`; its `deep` cell from `deep-once.txt` there (`write error: Invalid argument`, `fail` 0 to 1, `errno=-22`) and `console-deep-excerpt.txt`. The cells marked *(terminal)* were read from a terminal when the build was on the board and are quoted on issue #74: `558` was tested before the survey script existed, so it has no `info.txt`, and it was not flashed again to make one.
+- **`deep` is refused on every build that could be tested**, six here and the shipped one before, across two kernels. Each `deep.txt` shows the write failing in about 1.2 s with `last_failed_errno` -22. A different Arduino image is not the fix.
+- **`558` suspends differently.** Its kernel logs `CPUidle PSCI: failed to create CPU PM domains ret=-517` and `CPU 0 failed to PSCI idle`, and has no cpuidle driver or idle states. In its one trial `success` rose by one and the trial took 21.3 s, but `CLOCK_BOOTTIME` and `CLOCK_MONOTONIC` advanced equally, so `estimated_suspended_s` is 0.0 and the verdict fails on `suspended_positive`. **Reading, not shown**: with no idle driver the CPUs never reach the state in which the kernel stops its clock. On this build `trial.py`'s measure of suspended time does not see a suspend that the counters do.
+- **`387` and `136` were not flashed** and the board was not written: `387`'s archive lacks a file the flasher needs (`gpt_main0.bin`), and `136` cannot preserve the user partition, so the tool asked for confirmation and got none (`flash-tail.txt` in each).
+- One trial per build, two on `441`. A comparison of builds, not a reliability figure for any.
+- **The board is left on `20251127-441`**: the nearest offered build to the shipped `442`, with the same kernel and `arduino-router` version. The earlier sections of this file are results for `442`; whether they hold on `441` has been re-checked only by the trials in this entry.
+
+### A wake through VOL_DOWN, with no wiring (#11, #10)
+
+Record: `voldown-wake-2026-11-18T013603Z`. Image `441`, `gpio-keys` wakeup `enabled` as found, each trial s2idle through `trial.py` with a 60 s RTC alarm, started over SSH. In three trials the host pulsed CBUS3 for about 205 ms, 22 to 23 s after starting the trial; in the fourth it did not.
+
+| Trial | Pulse | Linux suspended | VOL_DOWN interrupts, running total |
+| --- | --- | --- | --- |
+| P1 | yes | 21.56 s | 1 |
+| P2 | yes | 21.57 s | 2 |
+| P3 | yes | 21.70 s | 3 |
+| C1 | no | 59.79 s | 3 |
+
+- **A low pulse on VOL_DOWN wakes Linux from s2idle: MEASURED, 3 of 3**, against a control that slept to the alarm. One interrupt per pulse. All four verdicts pass.
+- This is the external wake of Phase 1 (#11) with the BugHopper as the pulse source in place of the Pico and transistor, and the `evtest` check of #10. It is not yet AC-003: there is no energy window, and the pulse's timing is the host's, not a recorder's.
+- **Not shown**: the time from the pulse to the resume (the host's timing of the pulse is only to the second); the STM32 driving this line (Phase 2 by wire, #12); anything on header power.
+
+### The Bridge sketch after a Linux reboot (#78)
+
+On `558` and on `441`, `eel_state` answered after an upload of `firmware/uno_q_wake_bridge` and returned `method eel_state not available` after the next reboot of Linux. On `558` the heartbeat bit was not toggling either, and `arduino-reset.sh` did not restore it; a new upload did. Whether the shipped `442` behaved the same was never tested. **Cause not established.** These observations were read from a terminal and are quoted on #78 and #74; no record file holds them.

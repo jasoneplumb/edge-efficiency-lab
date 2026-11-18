@@ -51,6 +51,9 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 
 - `docs/VALIDATION.md` and `targets/uno-q/trials/`: the scaled clock tolerance (#66) and the remembered-address fallback (#67) run on the board: a ten-minute trial passes with the default tolerance, and `cycle.py --control ssh --serial` runs with no `UNOQ_HOST`
 
+- `docs/VALIDATION.md` and `targets/uno-q/trials/`: a BugHopper on JCTL (serial console; host control of power, flashing mode and VOL_DOWN); the board reflashed and seven images compared, with deep refused on every one and the newest build's s2idle not stopping the clock; the board left on `20251127-441`; and a VOL_DOWN pulse waking Linux from s2idle 3 times of 3 against a control (#77, #74, #28, #14, #11). Scratch tools, no power figure
+- Issues #77 to #79, filed: the BugHopper bring-up; the Bridge sketch's RPCs stopping after a Linux reboot; `cycle.py` waiting its full timeout when a trial exits early
+
 ### Fixed
 - `targets/uno-q/host/analyze.py`: a `parse_error` record is placed between the timed records written before and after it and counted only in windows that span overlaps. One corrupt line anywhere in a trace used to make `valid_energy` false for every window (#3)
 - `targets/uno-q/host/capture.py`: a lost recorder ends the capture at once with exit status 1, where it used to stop recording and wait for the operator's next line. Every capture now ends with a `capture_end` record naming the reason, so a trace without one is known to be truncated (SPEC REQ-016, D27). The first change to an imported file. Tested against a fake serial module and, by hand, pyserial 3.5 on a pseudo-terminal; not against a Pico (#4)

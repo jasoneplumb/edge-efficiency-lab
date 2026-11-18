@@ -1,0 +1,43 @@
+BugHopper (USB serial DP040T7C) on the UNO Q's JCTL, board on USB power. Verbatim from the operator's terminal, 2026-11-17/18 UTC.
+The tools are in ../image-survey-2026-11-18/tools/ (eeprom.py, cbus.py).
+
+== eeprom.py: the FT230X's configuration
+found 0x403 0x6015 Bughopper DP040T7C
+eeprom 8000030415600010802d08008000a010b014c41200000000000008080808000000000000000000000000000000000000
+CBUS0 function: IOMODE (0x08)
+CBUS1 function: IOMODE (0x08)
+CBUS2 function: IOMODE (0x08)
+CBUS3 function: IOMODE (0x08)
+
+== CBUS3, 200 ms pulse, image 20260528-558, Linux awake, `evtest /dev/input/by-path/platform-gpio-keys-event` running
+pulsed CBUS3 205 ms pins 0xf0
+Event: time 1779976747.352224, type 1 (EV_KEY), code 114 (KEY_VOLUMEDOWN), value 1
+Event: time 1779976747.352224, -------------- SYN_REPORT ------------
+Event: time 1779976747.557649, type 1 (EV_KEY), code 114 (KEY_VOLUMEDOWN), value 0
+Event: time 1779976747.557649, -------------- SYN_REPORT ------------
+/proc/interrupts before:  96:          0          0          0          0  msmgpio  36 Edge      Volume Down
+/proc/interrupts after:   96:          2          0          0          0  msmgpio  36 Edge      Volume Down
+uptime after: 13:59:14 up  2:30 (no reset)
+
+== CBUS0 held (cbus.py set 1), then `systemctl reboot`
+pins 0xf1
+after 90s: edl=3 adb=0
+QUSB_BULK_CID:0420_SN:A15D3ACD@14400000  <class IOUSBHostDevice ...>
+("edl" counts lines of the host's USB listing that match QUSB_BULK; the loop that printed it waited its full 90 s
+because of a mistake in its exit condition, so 90 s is not how long the board took.)
+
+== CBUS1 pulses with the board in flashing mode, CBUS0 released
+pulsed CBUS1 504 ms pins 0xf0     after CBUS1 500ms: edl=3
+pulsed CBUS1 3003 ms pins 0xf0    after CBUS1 3000ms: edl=3
+pulsed CBUS1 12005 ms pins 0xf0   after CBUS1 12000ms: edl=3
+adb=0 after 90s edl=3
+
+== CBUS2, 1.5 s pulse, board still in flashing mode
+pulsed CBUS2 1504 ms pins 0xf0
+16:38:10 edl=0 adb=0 usbq=0
+16:38:15 edl=0 adb=0 usbq=0
+16:38:21 edl=0 adb=0 usbq=0
+16:38:26 edl=0 adb=0 usbq=0
+16:38:31 edl=0 adb=0 usbq=0
+16:38:36 edl=0 adb=1 usbq=1
+(local time; "usbq" is the board's normal USB device, serial 2707241677)

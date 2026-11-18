@@ -1,0 +1,22 @@
+mem_sleep: s2idle [deep]
+before success=0 fail=0
+entries before: 0
+echo: write error: Invalid argument
+write rc=1
+after success=0 fail=1 errno=-22 step= dev=
+entries after: 1
+[  100.117238] IRQ95: set affinity failed(-22).
+[  100.117275] IRQ96: set affinity failed(-22).
+[  100.117326] IRQ121: set affinity failed(-22).
+[  100.118779] psci: CPU3 killed (polled 0 ms)
+[  100.125323] IRQ95: set affinity failed(-22).
+[  100.125378] IRQ96: set affinity failed(-22).
+[  100.125431] IRQ121: set affinity failed(-22).
+[  100.126879] psci: CPU2 killed (polled 0 ms)
+[  100.132806] IRQ95: set affinity failed(-22).
+[  100.132860] IRQ96: set affinity failed(-22).
+[  100.132911] IRQ121: set affinity failed(-22).
+[  100.134393] psci: CPU1 killed (polled 0 ms)
+[  100.139468] Enabling non-boot CPUs ...
+[  100.806968] PM: suspend exit
+udc: not attached

@@ -146,7 +146,7 @@ The procedure names no source for these. S7 is the core's own repository, read a
 
 ### The wiring: CSV, SVG and procedure, row by row
 
-`hardware/connections.csv` has 18 rows and is named as authoritative. Each was compared with `hardware/wiring.svg` (its text labels and the endpoints of its drawn paths), with section 3 of the procedure, and with the pin numbers in the two firmware files. Pico physical pin numbers were compared with S8.
+`hardware/connections.csv` had 18 rows as imported, and is named as authoritative; #19 has since added a 19th, below. Each was compared with `hardware/wiring.svg` (its text labels and the endpoints of its drawn paths), with section 3 of the procedure, and with the pin numbers in the two firmware files. Pico physical pin numbers were compared with S8.
 
 | # | CSV row | SVG | Procedure | Firmware, S8 | Result |
 | ---: | --- | --- | --- | --- | --- |
@@ -171,7 +171,7 @@ The procedure names no source for these. S7 is the core's own repository, read a
 
 No row of the CSV contradicts the SVG, the procedure or the firmware. The parts list's five 100 kΩ and three 4.7 kΩ resistors match rows 8, 13, 16, 17 and 18. What the comparison did find:
 
-- **A connection with no row (#19).** The procedure (3.A.2: "Ensure the module's VBUS input senses the load-side voltage (IN−), using its documented connection") and the SVG ("VBUS sense → load side") both name the INA228's bus-sense connection. The CSV has it only as a note on row 2 ("verify VBUS sense at load"), not as a From/To row. On a module that brings VBUS out as its own pin, a build from the CSV alone leaves it unconnected.
+- **A connection with no row (#19).** The procedure (3.A.2: "Ensure the module's VBUS input senses the load-side voltage (IN−), using its documented connection") and the SVG ("VBUS sense → load side") both name the INA228's bus-sense connection. The CSV has it only as a note on row 2 ("verify VBUS sense at load"), not as a From/To row. On a module that brings VBUS out as its own pin, a build from the CSV alone leaves it unconnected. **Added, 2026-11-20 (#19)**, the one change to this imported file: a row after row 2, `INA228 VBUS input` → `INA228 IN- power terminal (load side)`, the endpoints the procedure and the SVG name. The archive gives no pin name for the module's bus-sense input and the module is not chosen (#30, #75), so the row names it as the procedure does, and its note says that the pin name and any link to IN− the module makes on its own board are to be checked against the module's documentation when it arrives (#7). Row 2's note is unchanged. Nothing in the repository parses the CSV; no test reads it. Checked: the file still reads as 19 rows of three fields with Python's `csv` module.
 - Resistors appear only in the Notes column or inside a To cell, never as endpoints. Every one is accounted for, so this is a matter of form.
 - The CSV names "UNO Q GND" and "UNO Q JANALOG 5V" without pin numbers. By S3 *(drawing)*, JANALOG1 is pin 1 `MCU_BOOT0`, 2 `PWR_3P3V`, 3 `MCU_NRST`, 4 `PWR_3P3V`, 5 the 5 V pin, 6 and 7 GND, 8 `DC_IN`, 9 to 14 analog; S2 draws the same order (BOOT, IOREF, RESET, +3V3, +5V, GND, GND, VIN, A0 to A5). The 5 V pin sits between a 3.3 V pin and a ground, two positions from the 7 to 24 V input. Candidate, to be confirmed with a DMM.
 - The procedure cites "connector sheet, PDF page 20". That is set A's IO sheet. Set B's is PDF page 44, and the two differ on the 5 V pin's net.
@@ -180,7 +180,7 @@ No row of the CSV contradicts the SVG, the procedure or the firmware. The parts 
 
 - **Bench, operator, DMM**: the physical JCTL pin for VOL_DOWN in mating orientation. Candidate: schematic pin 3. Not done. It is a gate in #7; #18 uses the candidate pin numbers and does not settle them.
 - **Bench (#18)**: which net the JANALOG 5 V pin is on, and that VOL_DOWN is not tied to the PMIC reset input.
-- **Wiring list (#19)**: the bus-sense connection has no row.
+- **Wiring list (#19)**: the bus-sense row is added (2026-11-20). Still open, at the fixture build (#7): the module's own pin name for it, and whether the module already joins it to IN−.
 - **Not read**: the Arduino package index for the installed core; the gpio-keys binding; the STM32U585 datasheet (nothing here says what else PB3, PB0, PA12 and PA11 are connected to on the board beyond the net names quoted); procedure references 7 and 8.
 - **Measured elsewhere**: the installed image's device tree (#10), the startup mode on the board (#9), every voltage and bias named above (#7).
 

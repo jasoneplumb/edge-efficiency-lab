@@ -1,6 +1,7 @@
 From,To,Notes
 5V supply positive,INA228 IN+ power terminal,Rated 3 A or more; no breadboard
 INA228 IN- power terminal,UNO Q JANALOG 5V,10 mOhm shunt upstream; verify VBUS sense at load
+INA228 VBUS input,INA228 IN- power terminal (load side),Bus voltage sensed at the load (3.A.2); pin name and any on-board link to IN- per the module's documentation; check against the module when it arrives (#19)
 Supply negative,UNO Q GND,Rated return wire; common ground
 Pico 2 3V3 OUT (physical 36),INA228 VCC,3.3 V logic; confirm module configuration
 Pico 2 GND (physical 38 or 3),INA228 GND and UNO GND,Common reference; no target power through Pico

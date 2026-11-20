@@ -1880,3 +1880,70 @@ the RTC alarm is armed, so it cannot use up the backstop.
 **Not decided**: what to do about a router restarted on its own. Nothing seen
 restarts it except a reboot, and `Restart=always` in its unit would bring it
 back without the sketch's calls; `arduino-reset.sh` restores them on `441`.
+
+## D48 — the trial's unit is named, and one that has ended with no verdict ends the wait (2026-11-20)
+
+Issue #81. `host/cycle.py` ends a trial's wait on a verdict in the record:
+over SSH since D42, over adb with the board still listed since D45. A trial
+whose unit exits without a verdict (`trial.py` not at `--trial-py`, an
+option the board's copy refuses, an existing `--out`, a unit that is not
+root, a process killed) was seen on neither path, and the run waited the
+whole `--trial-timeout-s` and reported `timed_out` with no reason. D45 left
+this open on purpose, because either remedy changes or depends on something
+not yet measured on the board.
+
+**Decided, the unit is named with `systemd-run --unit`, not read from what
+`systemd-run` prints.** The issue offered both. The name is
+`eel-trial-NAME.service`, NAME being the trial's directory name, which is
+already unique per run and per cycle and uses only characters a unit name
+allows. Naming it costs one option in the start command and nothing to
+parse. Reading the printed name would depend on the wording of a message
+(`Running as unit: run-u123.service`, on stderr in the versions read), which
+no record from the board holds and which is not an interface. The start
+command, which has run on the board since #14, changes by that one option:
+that change has not run there.
+
+**Decided, the question is `systemctl is-active`, and only two answers are
+an end.** It is asked after each poll at which the board answered the request
+for the record with no verdict in it, or answered that there is no record.
+`inactive` and `failed` end the wait. No answer, an error, an empty line,
+`active`, `activating`, `deactivating` or any other word is a unit that may
+still be running, and the wait goes on to the time limit as before. With
+`--collect` an ended unit is unloaded, so the question cannot tell an exit
+status from a kill; it does not need to: a unit that `systemd-run` started
+and that is now gone has ended. That `systemctl is-active` says `inactive`
+for a collected transient unit on the board is a candidate, read from
+systemd's documentation, not observed.
+
+**Decided, the record is read once more before an end is reported.** The
+trial writes its verdict and then exits: a verdict written between the poll
+and the question would otherwise be reported as an end with none. The second
+read is `test ! -e REC || cat REC`, which succeeds with nothing when there is
+no record, so that a trial that never made its directory is an end, and a
+read that fails (the board leaving, an I/O error) is not taken for an empty
+record. A verdict in it, or a read that fails, does not end the wait; the
+next poll judges the verdict as before.
+
+**Decided, a verdict followed by `reboot` is not asked about.** Over adb such
+a board is about to leave, and its unit ends with the reboot. The question is
+asked only when the record holds no verdict.
+
+**Decided, what the unit said is the end of its journal, read through sudo.**
+`sudo -S -p '' journalctl --unit UNIT --output cat --no-pager --lines 20`,
+with the password on stdin as for the start command: the unit runs as root,
+and whether the `arduino` user may read the system journal is not known. The
+last 400 characters of what it printed go into `detail`, with the password
+redacted, after `unit UNIT is STATE and its record holds no verdict`. It is
+the reason and does not decide the end: a journal that cannot be read still
+ends the trial, with what the read said.
+
+**Decided, the outcome is `unit_ended`, at the phase the wait was in.**
+`wait_drop` over adb, `wait_verdict` over SSH, where `device_returned` is
+true: the board answered. Nothing is pulled: a trial that ended this way may
+have no directory, and a partial record would be judged `no_verdict` anyway.
+Each trial line carries its `unit`.
+
+**Not decided**: what the board's `systemd-run`, `systemctl` and
+`journalctl` do with these commands. The change has run against the fake
+command runner only. Until one provoked case runs on the board with an
+operator present (#81 stays open for it), the three commands are candidates.

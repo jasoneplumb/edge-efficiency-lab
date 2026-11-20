@@ -14,6 +14,14 @@ with the trial's record as it stands, and can be a board whose trial stops
 before the suspend and so never leaves USB. The second at which it stops and
 the reason it gives are made up; the reason follows trial.py's wording and
 was not copied from a record, because no record of such a trial was kept.
+
+Since issue #81 it also answers `systemctl is-active` about the trial's unit,
+the second read of the record that follows an answer of `inactive`, and
+`sudo journalctl` for the unit's journal, and can be a board whose unit ends
+with no verdict. The unit is `active` until its trial is over and `inactive`
+after. The journal's text is made up in the form of a Python traceback; no
+journal of the board was read, and what `systemctl` and `journalctl` print
+there is not shown by a fake.
 """
 import contextlib
 import importlib.util
@@ -44,6 +52,8 @@ def verdict(passed=True, failed=(), suspended_s=18.2):
 
 
 WHY_STOPPED = 'rpc probe before the suspend: remote-error: method eel_state not available'
+JOURNAL = ("Traceback (most recent call last):\n  File \"/home/arduino/eel/trial.py\", line 399, in run\n"
+           "FileExistsError: [Errno 17] File exists: '/home/arduino/eel-trials/x'\n")  # made up, in a traceback's form
 
 
 def stopped(why=WHY_STOPPED):
@@ -75,7 +85,8 @@ class FakeHost(cycle.Host):
                     start_hangs=False, pull_status=0, pull_hangs=False, record='verdict', verdict=verdict(),
                     devices_fail=False, devices_cost=0.0, interrupt=False, boot_id='boot-%03d' % (index + 1),
                     stops_after=None, says_reboot=False, record_status=0, record_hangs=False, record_cost=0.0,
-                    devices_fail_from=None)
+                    devices_fail_from=None, ends_after=None, no_record=False, unit_says=None, journal=JOURNAL,
+                    journal_status=0, finishes_when_asked=False, second_read_status=0)
         if index < len(self.script):
             base.update(self.script[index])
         return base
@@ -97,14 +108,59 @@ class FakeHost(cycle.Host):
     def on_usb(self):
         return self.gone_from is None or not self.gone_from <= self.t < self.back_at
 
+    def over(self, step):
+        """Whether the trial has written its verdict, and whether it then says it reboots."""
+        since = self.t - step['at']
+        if step['ends_after'] is not None:  # a unit that exits with no verdict (#81)
+            return False, False
+        if step['stops_after'] is not None:
+            return since >= step['stops_after'], step['says_reboot']
+        return step['drops'] and since >= step['drop_after'], True
+
     def record(self, step):
         """trial.ndjson on the board now, as records: the verdict once the trial is over, then `reboot` if it reboots."""
-        since = self.t - step['at']
-        if step['stops_after'] is not None:
-            over, reboots = since >= step['stops_after'], step['says_reboot']
-        else:
-            over, reboots = step['drops'] and since >= step['drop_after'], True
+        over, reboots = self.over(step)
         return [{'type': 'start'}] + ([step['verdict']] + [{'type': 'reboot'}] * reboots if over else [])
+
+    def unit_state(self, step):
+        """What `systemctl is-active` prints about the trial's unit: `active` until it is over or has ended."""
+        if step['unit_says'] is not None:
+            return step['unit_says']
+        if step['finishes_when_asked']:  # the verdict is written as the question is asked: the race unit_ended() reads past
+            step['stops_after'] = self.t - step['at']
+        ended = step['ends_after'] is not None and self.t - step['at'] >= step['ends_after']
+        return 'inactive' if ended or self.over(step)[0] else 'active'
+
+    def text_of(self, step):
+        return ''.join(json.dumps(r) + '\n' for r in self.record(step))
+
+    def asked_about_the_unit(self, command, timeout):
+        """`systemctl is-active`, the second read, or `sudo journalctl`, for a board on USB. None for another command."""
+        words = shlex.split(command)
+        unit = next((w for w in words if w.startswith('eel-trial-')), None)
+        if unit is None or 'systemd-run' in words:
+            return None
+        step = next(s for s in self.remote.values() if s['unit'] == unit)
+        if not self.on_usb():
+            return cycle.Result(1, '', "adb: device '%s' not found" % SERIAL)
+        if words[:2] == ['systemctl', 'is-active']:
+            assert words == ['systemctl', 'is-active', unit], command
+            state = self.unit_state(step)
+            return cycle.Result(0 if state == 'active' else 3, state + '\n')
+        assert words[:4] == ['sudo', '-S', '-p', ''] and 'journalctl' in words, command
+        return cycle.Result(step['journal_status'], step['journal'], '')
+
+    def second_read(self, command):
+        """`test ! -e <record> || cat <record>`: nothing and status 0 when there is no record."""
+        words = shlex.split(command)
+        assert words[:3] == ['test', '!', '-e'] and words[4:6] == ['||', 'cat'] and words[3] == words[6], command
+        assert words[3].endswith('/trial.ndjson'), command
+        step = self.remote[words[3][:-len('/trial.ndjson')]]
+        if not self.on_usb():
+            return cycle.Result(1, '', "adb: device '%s' not found" % SERIAL)
+        if step['second_read_status'] != 0:
+            return cycle.Result(step['second_read_status'], '', 'cat: %s: Input/output error' % words[3])
+        return cycle.Result(0, '' if step['no_record'] else self.text_of(step))
 
     def asked_for_the_record(self, command, timeout):
         """`cat <dir>/trial.ndjson` through `adb shell`: what the board holds now, if it is on USB to be asked."""
@@ -119,7 +175,9 @@ class FakeHost(cycle.Host):
             return cycle.Result(None, timed_out=True)
         if self.clock_moves:
             self.t += step['record_cost']
-        text = ''.join(json.dumps(r) + '\n' for r in self.record(step))
+        if step['no_record']:  # the trial never made its directory
+            return cycle.Result(1, '', 'cat: %s: No such file or directory' % words[1])
+        text = self.text_of(step)
         if step['record_status'] != 0:  # with what it had read: the status is what says not to believe it
             return cycle.Result(step['record_status'], text, 'cat: %s: Input/output error' % words[1])
         return cycle.Result(0, text)
@@ -143,6 +201,12 @@ class FakeHost(cycle.Host):
                 lines.append('%s\t%s' % (SERIAL, self.listed_as))
             return cycle.Result(0, '\n'.join(lines) + '\n\n')
         assert argv[:3] == ['adb', '-s', SERIAL], argv
+        if argv[3] == 'shell':
+            about = self.asked_about_the_unit(argv[4], timeout)
+            if about is not None:
+                return about
+            if argv[4].startswith('test '):
+                return self.second_read(argv[4])
         if argv[3] == 'shell' and not argv[4].startswith('sudo '):
             return self.asked_for_the_record(argv[4], timeout)
         if argv[3] == 'shell':
@@ -157,7 +221,7 @@ class FakeHost(cycle.Host):
             if step['start_status'] != 0:
                 return cycle.Result(step['start_status'], '', step['start_says'])
             words = shlex.split(argv[4])
-            step['at'] = self.t
+            step['at'], step['unit'] = self.t, words[words.index('--unit') + 1]
             self.remote[words[words.index('--out') + 1]] = step
             if step['drops']:
                 self.gone_from = self.t + step['drop_after']
@@ -181,7 +245,13 @@ class FakeHost(cycle.Host):
         return cycle.Result(0, '1 file pulled.\n')
 
     def starts(self):
-        return [c for c in self.calls if c['argv'][3:4] == ['shell'] and c['argv'][4].startswith('sudo ')]
+        return [c for c in self.calls if c['argv'][3:4] == ['shell'] and c['argv'][4].startswith('sudo ')
+                and 'systemd-run' in c['argv'][4]]
+
+    def questions(self):
+        """The requests about the trial's unit: `systemctl is-active`, the second read and the journal."""
+        return [c for c in self.calls if c['argv'][3:4] == ['shell'] and (
+            c['argv'][4].startswith(('systemctl ', 'test ')) or 'journalctl' in c['argv'][4])]
 
     def asks(self):
         """The requests for a trial's record through `adb shell`."""
@@ -278,7 +348,8 @@ class ACompletedRun(CycleTest):
         self.assertEqual(len(call['argv']), 5)  # one string: adb would join separate words and lose the empty prompt
         name = self.lines()[0]['name']
         self.assertEqual(shlex.split(call['argv'][4]),
-                         ['sudo', '-S', '-p', '', 'systemd-run', '--collect', 'python3', '/home/arduino/eel/trial.py',
+                         ['sudo', '-S', '-p', '', 'systemd-run', '--unit', 'eel-trial-%s.service' % name, '--collect',
+                          'python3', '/home/arduino/eel/trial.py',
                           's2idle', '--out', '/data/my trials/' + name, '--alarm-s', '25', '--observe-s', '15',
                           '--reboot-if-usb-lost'])
         pull = [c['argv'] for c in host.calls if c['argv'][3:4] == ['pull']]
@@ -344,9 +415,10 @@ class TheBound(CycleTest):
         host = FakeHost([{'drops': False}], clock_moves=False)
         status, summary = self.go(host, cycles=3, extra=['--trial-timeout-s', '100', '--poll-s', '2'])
         self.assertEqual((status, summary['stopped']), (1, 'timed_out'))
-        # 51 polls of a 100 s limit at 2 s, each `adb devices` and one request for the record, after two commands.
-        self.assertLessEqual(len(host.calls), 2 + 2 * 51)
-        self.assertEqual(len(host.asks()), 51)
+        # 51 polls of a 100 s limit at 2 s, each `adb devices`, one request for the record and, the record holding
+        # no verdict, one question about the unit (#81), after two commands.
+        self.assertLessEqual(len(host.calls), 2 + 3 * 51)
+        self.assertEqual((len(host.asks()), len(host.questions())), (51, 51))
 
 
     def test_a_poll_interval_longer_than_the_time_left_does_not_carry_the_wait_past_the_limit(self):
@@ -663,6 +735,106 @@ class TheReasonATrialGives(CycleTest):
 
     def test_a_verdict_with_no_such_field_has_no_reason(self):
         self.assertIsNone(self.detail(verdict(False, failed=('same_boot',))))
+
+
+class AUnitThatEndsWithNoVerdict(CycleTest):
+    """Issue #81 over adb: a trial whose unit exits without writing a verdict, and a board that never leaves."""
+
+    ENDS = {'drops': False, 'ends_after': 0.5, 'no_record': True}  # a trial.py refused before it made its directory
+
+    def ended(self, step, cycles=3, extra=()):
+        host = FakeHost([{}, step])
+        status, summary = self.go(host, cycles=cycles, extra=['--trial-timeout-s', '300', *extra])
+        self.assertEqual((status, summary['stopped'], summary['cycles_attempted']), (1, 'unit_ended', 2))
+        self.assertEqual(len(host.starts()), 2, 'a trial was started after the one that stopped the run')
+        failure = summary['first_failure']
+        self.assertEqual((failure['cycle'], failure['outcome'], failure['phase']), (2, 'unit_ended', 'wait_drop'))
+        self.assertFalse(summary['timed_out'])
+        return host, summary, failure
+
+    def test_the_issues_case_is_reported_at_once_with_what_the_unit_said(self):
+        host, summary, failure = self.ended(self.ENDS)
+        unit = self.lines()[1]['unit']
+        self.assertEqual(unit, 'eel-trial-%s.service' % self.lines()[1]['name'])
+        self.assertTrue(failure['detail'].startswith('unit %s is inactive and its record holds no verdict; its journal: '
+                                                     'exit status 0: Traceback' % unit), failure['detail'])
+        self.assertIn('FileExistsError: [Errno 17] File exists', failure['detail'])
+        took = host.calls[-1]['t'] - host.starts()[1]['t']
+        self.assertLess(took, 5.0)  # within two polls of the end, not the 300 s limit
+        self.assertEqual(len(host.pulls()), 1)  # cycle 1's only: there is no record to pull
+        self.assertIsNone(self.lines()[1]['dir'])
+
+    def test_a_record_with_no_verdict_from_a_unit_that_ended_is_the_same_end(self):
+        _, _, failure = self.ended({'drops': False, 'ends_after': 3.0})
+        self.assertIn('is inactive', failure['detail'])
+
+    def test_a_unit_that_says_failed_has_ended_too(self):
+        _, _, failure = self.ended(dict(self.ENDS, unit_says='failed'))
+        self.assertIn('is failed and', failure['detail'])
+
+    def test_no_other_answer_is_an_end(self):
+        for says in ('active', 'activating', 'deactivating', 'reloading', 'unknown', '', 'Failed to connect to bus'):
+            with self.subTest(says=says), tempfile.TemporaryDirectory() as d:
+                self.out = pathlib.Path(d) / 'run'
+                host = FakeHost([dict(self.ENDS, unit_says=says)])
+                _, summary = self.go(host, cycles=1, extra=['--trial-timeout-s', '60'])
+                self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'wait_drop'))
+                self.assertFalse([c for c in host.questions() if 'journalctl' in c['argv'][4]])
+
+    def test_a_second_read_that_fails_is_not_an_empty_record(self):
+        host = FakeHost([dict(self.ENDS, second_read_status=1)])
+        _, summary = self.go(host, cycles=1, extra=['--trial-timeout-s', '60'])
+        self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'wait_drop'))
+
+    def test_a_verdict_written_as_the_unit_is_asked_about_is_a_verdict(self):
+        host = FakeHost([{'drops': False, 'stops_after': 1e9, 'finishes_when_asked': True, 'verdict': stopped()}])
+        _, summary = self.go(host, cycles=1)
+        failure = summary['first_failure']
+        self.assertEqual((failure['outcome'], failure['phase'], failure['detail']), ('verdict_fail', 'verdict', WHY_STOPPED))
+        self.assertFalse([c for c in host.questions() if 'journalctl' in c['argv'][4]])
+
+    def test_the_questions_and_what_goes_on_their_stdin(self):
+        host, _, _ = self.ended(dict(self.ENDS, journal='x' * 1000 + ' the last line ' + PASSWORD))
+        unit = self.lines()[1]['unit']
+        remote = '/home/arduino/eel-trials/' + self.lines()[1]['name'] + '/trial.ndjson'
+        last = host.questions()[-3:]  # before them, the unit was asked about at polls that found it running
+        self.assertEqual({shlex.split(c['argv'][4])[0] for c in host.questions()[:-3]}, {'systemctl'})
+        asked = [shlex.split(c['argv'][4]) for c in last]
+        self.assertEqual(asked, [['systemctl', 'is-active', unit], ['test', '!', '-e', remote, '||', 'cat', remote],
+                                 ['sudo', '-S', '-p', '', 'journalctl', '--unit', unit, '--output', 'cat', '--no-pager',
+                                  '--lines', '20']])
+        self.assertEqual([c['stdin'] for c in last], [None, None, PASSWORD + '\n'])
+        for c in host.questions():
+            self.assertTrue(0 < c['timeout'] <= cycle.COMMAND_CAP_S, c)
+        detail = self.lines()[1]['detail']
+        self.assertTrue(detail.endswith('x the last line ' + cycle.REDACTED), detail)  # the end of a long journal is kept
+        self.assertNotIn(PASSWORD, self.everything_written({}))
+
+    def test_a_journal_that_cannot_be_read_still_ends_the_trial(self):
+        _, _, failure = self.ended(dict(self.ENDS, journal='sudo: 1 incorrect password attempt', journal_status=1))
+        self.assertTrue(failure['detail'].endswith('its journal: exit status 1: sudo: 1 incorrect password attempt'))
+
+    def test_a_trial_that_suspends_is_asked_about_and_never_read_a_journal(self):
+        host = FakeHost()
+        status, summary = self.go(host, cycles=2)
+        self.assertEqual((status, summary['cycles_passed']), (0, 2))
+        self.assertTrue(host.questions())
+        self.assertEqual({shlex.split(c['argv'][4])[0] for c in host.questions()}, {'systemctl'})
+        self.assertEqual(len({line['unit'] for line in self.lines()}), 2)  # a unit of its own for each trial
+
+    def test_a_verdict_followed_by_reboot_is_not_asked_about(self):
+        host = FakeHost([{'stops_after': 3.0, 'says_reboot': True, 'drop_after': 9.0, 'return_after': 40.0}])
+        _, summary = self.go(host, cycles=1)
+        self.assertEqual(summary['trials'][0]['outcome'], 'pass')
+        start = host.starts()[0]['t']
+        self.assertTrue(all(c['t'] - start < 3.0 for c in host.questions()), host.questions())
+
+    def test_nothing_is_asked_with_no_time_left(self):
+        host = FakeHost([dict(self.ENDS, ends_after=1e9)])
+        self.go(host, cycles=1, extra=['--trial-timeout-s', '60'])
+        start = host.starts()[0]['t']
+        for c in host.questions():
+            self.assertLessEqual(c['timeout'], start + 60 - c['t'] + 1e-6, c)
 
 
 class Settling(CycleTest):

@@ -40,6 +40,13 @@ ones this script sets (--out, --alarm-s, --observe-s and, over adb,
 the trial.py beside this script before any board is asked anything; the copy
 on the board is the one that runs.
 
+A trial that ends with no verdict is seen on either path (issue #81): each trial
+runs as a unit this script names, `eel-trial-NAME.service`, and while the board
+answers a request for the record with no verdict in it, `systemctl is-active`
+is asked about that unit. A unit that is `inactive` or `failed`, whose record
+still holds no verdict when read once more, ends the trial `unit_ended` at
+once, and the end of the unit's journal, read through sudo, is its `detail`.
+
 What bounds it (issue #14), on either path: --cycles is required, every trial
 has --trial-timeout-s from its start command to its verdict, and the run stops
 at the first trial that does not pass or does not finish. It never starts
@@ -82,6 +89,8 @@ SSH_SCRIPT = HERE / 'unoq-ssh.sh'
 TRIAL_PY = HERE.parent / 'target' / 'trial.py'  # this repository's copy: what the options after `--` are checked against
 SSH_NO_ANSWER = 255  # ssh's own exit status when it reached or logged in to nothing; any other is the remote command's
 OWNED = ('--out', '--alarm-s', '--observe-s', '--reboot-if-usb-lost')  # trial.py options this script sets itself
+UNIT_ENDED = ('inactive', 'failed')  # what `systemctl is-active` prints for a unit not running; nothing else is an end
+JOURNAL_LINES = 20   # of an ended unit's journal, asked for; the record keeps the last CHARS_KEPT characters
 
 
 class Result:
@@ -133,12 +142,61 @@ class Refusal(Exception):
         self.why = {'error': error, **why}
 
 
-def said(result, secret=None):
-    """A command's output, for a record: never the password, and never all of a long one."""
+def said(result, secret=None, last=False):
+    """A command's output, for a record: never the password, and never all of a long one. `last` keeps its end."""
     text = ' '.join((result.stderr + ' ' + (result.stdout if isinstance(result.stdout, str) else '')).split())
     if secret:
         text = text.replace(secret, REDACTED)
-    return 'exit status %s: %s' % (result.status, text[:CHARS_KEPT])
+    return 'exit status %s: %s' % (result.status, text[-CHARS_KEPT:] if last else text[:CHARS_KEPT])
+
+
+def quoted(*words):
+    """One string for the board's shell: `adb shell` and ssh each join separate arguments with spaces."""
+    return ' '.join(shlex.quote(w) for w in words)
+
+
+def record_of(remote):
+    """The trial's record on the board, quoted for its shell."""
+    return shlex.quote(remote + '/trial.ndjson')
+
+
+def unit_of(name):
+    """The systemd unit a trial runs as, named here so that it can be asked about (issue #81)."""
+    return 'eel-trial-%s.service' % name
+
+
+def unit_ended(control, password, unit, remote, deadline):
+    """None while the trial's unit may still be running or cannot be asked; once it has ended with no verdict, why.
+
+    Asked by either path after a request for the record was answered with no verdict in it. Only an answer of
+    `inactive` or `failed` is an end: no answer, an error or any other state is a unit that may still be running.
+    The record is then read once more, by a request that succeeds with nothing when there is no record, so that a
+    verdict written between the first request and the question is taken for a verdict and not for an end, and a
+    request that fails is not taken for an empty record. What the unit said is the end of its journal, read through
+    sudo with the password on stdin; it is part of the reason and does not decide it.
+    """
+    host = control.host
+    left = deadline - host.now()
+    if left <= 0:
+        return None
+    r = control.shell(quoted('systemctl', 'is-active', unit), timeout=min(left, COMMAND_CAP_S))
+    state = r.stdout.strip() if isinstance(r.stdout, str) else ''
+    if state not in UNIT_ENDED:
+        return None
+    left = deadline - host.now()
+    if left <= 0:
+        return None
+    path = record_of(remote)
+    r = control.shell('test ! -e %s || cat %s' % (path, path), timeout=min(left, COMMAND_CAP_S))
+    if r.status != 0 or verdict_in(r.stdout) is not None:
+        return None
+    left = deadline - host.now()
+    journal = 'not read: no time left'
+    if left > 0:
+        journal = said(control.shell(quoted('sudo', '-S', '-p', '', 'journalctl', '--unit', unit, '--output', 'cat',
+                                            '--no-pager', '--lines', str(JOURNAL_LINES)),
+                                     stdin=password + '\n', timeout=min(left, COMMAND_CAP_S)), password, last=True)
+    return 'unit %s is %s and its record holds no verdict; its journal: %s' % (unit, state, journal)
 
 
 def listed(stdout, serial):
@@ -259,24 +317,32 @@ class Adb:
     def shell(self, command, stdin=None, timeout=None):
         return self.host.run([ADB, '-s', self.serial, 'shell', command], stdin=stdin, timeout=timeout)
 
-    def left_or_over(self, a, deadline, remote):
-        """Poll until the board leaves adb, or its trial is over and it is staying. (which, when); (None, None) at the deadline.
+    def left_or_over(self, a, password, deadline, remote, unit):
+        """Poll until the board leaves adb, or its trial is over. (how, what); (None, None) at the deadline.
 
-        `which` is True for a board that left. It is False for one still listed whose record, asked for through
-        `adb shell` as the SSH path asks for it, holds a verdict and no `reboot` record: a trial that stops before the
-        suspend never loses the port (#79). A request that fails, does not return or holds no verdict is a trial
-        still running, and one that says it is rebooting is a board about to leave; neither ends the wait.
+        `how` is 'left', with the time, for a board that left. It is 'over', with the time, for one still listed whose
+        record, asked for through `adb shell` as the SSH path asks for it, holds a verdict and no `reboot` record: a
+        trial that stops before the suspend never loses the port (#79). It is 'ended', with unit_ended()'s reason,
+        for one whose unit has ended and left no verdict (#81). A request that does not return, or holds no verdict
+        from a unit still running, is a trial still running, and one that says it is rebooting is a board about to
+        leave; neither ends the wait.
         """
-        record = 'cat ' + shlex.quote(remote + '/trial.ndjson')
+        record = 'cat ' + record_of(remote)
         for left in polls(self.host, deadline, a.poll_s):
             listed_now = present(self.host, self.serial, min(left, COMMAND_CAP_S))
             if listed_now is False:
-                return True, self.host.now()
+                return 'left', self.host.now()
             left = deadline - self.host.now()
             if listed_now and left > 0:  # not when adb gave no answer: there is then nobody to ask
                 r = self.shell(record, timeout=min(left, COMMAND_CAP_S))
                 if r.status == 0 and over_and_staying(r.stdout):
-                    return False, self.host.now()
+                    return 'over', self.host.now()
+                # No record, or one with no verdict: whether the unit is still there to write one. A verdict followed
+                # by `reboot` is a board about to leave, whose unit ends with the reboot; it is not asked about.
+                if r.status is not None and not (r.status == 0 and verdict_in(r.stdout) is not None):
+                    ended = unit_ended(self, password, unit, remote, deadline)
+                    if ended:
+                        return 'ended', ended
         return None, None
 
     def collect(self, a, rec, password, started, deadline, remote, local):
@@ -284,10 +350,12 @@ class Adb:
 
         A board whose trial ended without it leaving is pulled as soon as that is seen, with no return to wait for.
         """
-        left_adb, when = self.left_or_over(a, deadline, remote)
-        if when is None:
+        how, when = self.left_or_over(a, password, deadline, remote, rec['unit'])
+        if how is None:
             return 'timed_out', 'wait_drop', None
-        if left_adb:
+        if how == 'ended':
+            return 'unit_ended', 'wait_drop', when
+        if how == 'left':
             rec['time_to_drop_s'] = round(when - started, 3)
             back = wait(self.host, self.serial, deadline, a.poll_s)
             rec['device_returned'] = back is not None
@@ -340,10 +408,10 @@ class Ssh:
         """Poll the record until it holds a verdict, then copy the directory. None, or what it ended on.
 
         An ssh that reaches nothing is the board asleep or gone, and one that is answered without a verdict is a
-        trial still running: neither ends the wait. It is bounded twice, as wait() is.
+        trial still running, unless its unit has ended (#81): only that ends the wait early. Bounded twice, as wait() is.
         """
-        host, seen, answered = self.host, None, None
-        record = 'cat ' + shlex.quote(remote + '/trial.ndjson')
+        host, seen, answered, ended = self.host, None, None, None
+        record = 'cat ' + record_of(remote)
         for _ in range(int(math.ceil(max(deadline - host.now(), 0) / a.poll_s)) + 1):
             left = deadline - host.now()
             if left <= 0:
@@ -353,8 +421,14 @@ class Ssh:
             if r.status == 0 and verdict_in(r.stdout) is not None:
                 seen = host.now()
                 break
+            if answered:  # no record, or one with no verdict: whether the unit is still there to write one
+                ended = unit_ended(self, password, rec['unit'], remote, deadline)
+                if ended:
+                    break
             host.sleep(max(min(a.poll_s, deadline - host.now()), 0))
         rec['device_returned'] = answered  # whether the last poll was answered; None when there was no time for one
+        if ended:
+            return 'unit_ended', 'wait_verdict', ended
         if seen is None:
             return 'timed_out', 'wait_verdict', None
         rec['time_to_verdict_s'] = round(seen - started, 3)
@@ -363,8 +437,7 @@ class Ssh:
         if left <= 0:
             return 'timed_out', 'pull', None
         parent, _, name = remote.rpartition('/')
-        r = self.shell(' '.join(shlex.quote(w) for w in ('tar', '-C', parent or '/', '-cf', '-', name)), timeout=left,
-                       binary=True)
+        r = self.shell(quoted('tar', '-C', parent or '/', '-cf', '-', name), timeout=left, binary=True)
         if r.timed_out:
             return 'timed_out', 'pull', None
         if r.status != 0:
@@ -379,24 +452,25 @@ class Ssh:
 CONTROLS = {'adb': Adb, 'ssh': Ssh}
 
 
-def start_command(a, control, remote):
+def start_command(a, control, remote, unit):
     """One string for the board's shell: `adb shell` joins its arguments with spaces, which would lose the empty prompt.
 
     systemd-run returns at once and leaves the trial running outside the session that started it, which a suspend
-    may end on either path. Only a path that loses the board at a suspend asks the trial to reboot.
+    may end on either path. The unit is named here, so that whether it has ended can be asked (#81). Only a path
+    that loses the board at a suspend asks the trial to reboot.
     """
-    words = ['sudo', '-S', '-p', '', 'systemd-run', '--collect', 'python3', a.trial_py, a.mode, '--out', remote,
-             '--alarm-s', str(a.alarm_s), '--observe-s', str(a.observe_s)]
+    words = ['sudo', '-S', '-p', '', 'systemd-run', '--unit', unit, '--collect', 'python3', a.trial_py, a.mode,
+             '--out', remote, '--alarm-s', str(a.alarm_s), '--observe-s', str(a.observe_s)]
     words += (['--reboot-if-usb-lost'] if control.reboots else []) + a.trial_options
-    return ' '.join(shlex.quote(w) for w in words)
+    return quoted(*words)
 
 
 def trial(host, a, control, password, index, out):
     """One cycle, from its start command to its verdict. Returns its record."""
     name = '%s-%s-rtc%d-cycle%03d' % (host.stamp(), a.mode, a.alarm_s, index)
     remote = a.remote_dir.rstrip('/') + '/' + name
-    rec = {'type': 'trial', 'cycle': index, 'name': name, 'outcome': None, 'phase': None, 'detail': None,
-           'failed_checks': None, 'estimated_suspended_s': None, 'time_to_drop_s': None, 'time_to_return_s': None,
+    rec = {'type': 'trial', 'cycle': index, 'name': name, 'unit': unit_of(name), 'outcome': None, 'phase': None,
+           'detail': None, 'failed_checks': None, 'estimated_suspended_s': None, 'time_to_drop_s': None, 'time_to_return_s': None,
            'time_to_verdict_s': None, 'device_returned': None, 'boot_id': None, 'dir': None}
 
     def end(outcome, phase=None, detail=None):
@@ -405,7 +479,7 @@ def trial(host, a, control, password, index, out):
 
     started = host.now()
     deadline = started + a.trial_timeout_s
-    r = control.shell(start_command(a, control, remote), stdin=password + '\n', timeout=a.trial_timeout_s)
+    r = control.shell(start_command(a, control, remote, rec['unit']), stdin=password + '\n', timeout=a.trial_timeout_s)
     if r.timed_out:
         return end('timed_out', 'start')
     if r.status != 0:

@@ -11,6 +11,11 @@ the last test class runs cycle.py's real command runner against a stand-in
 script written here, which is not ssh either. What the UNO Q does is in
 docs/VALIDATION.md; that `sudo -S` takes the password from an SSH session
 with no terminal is not shown by a fake.
+
+Since issue #81 FakeSsh also answers `systemctl is-active` about the trial's
+unit, the second read of the record and `sudo journalctl`, as FakeHost does
+over adb; the unit is `active` until the verdict is written, and the journal's
+text is made up.
 """
 import contextlib
 import io
@@ -26,7 +31,7 @@ import tarfile
 import tempfile
 import unittest
 
-from test_cycle import CYCLE, PASSWORD, SERIAL, WHY_STOPPED, CycleTest, FakeHost, cycle, stopped, verdict
+from test_cycle import CYCLE, JOURNAL, PASSWORD, SERIAL, WHY_STOPPED, CycleTest, FakeHost, cycle, stopped, verdict
 
 BOARD = '192.0.2.77'
 CLIENT = '192.0.2.10'
@@ -69,7 +74,8 @@ class FakeSsh(cycle.Host):
     def step(self, index):
         base = dict(quiet_from=1.0, quiet_until=22.0, verdict_after=26.0, answers_again=True, start_status=0,
                     start_says='', start_hangs=False, pull_status=0, pull_hangs=False, verdict=verdict(),
-                    boot_id='boot-A', extra=(), interrupt=False, files=None, cat_cost=0.0)
+                    boot_id='boot-A', extra=(), interrupt=False, files=None, cat_cost=0.0, ends_after=None,
+                    no_record=False, unit_says=None, journal=JOURNAL, journal_status=0, finishes_when_asked=False)
         if index < len(self.script):
             base.update(self.script[index])
         return base
@@ -104,12 +110,28 @@ class FakeSsh(cycle.Host):
         if step['files'] is not None:
             return step['files']
         lines = [json.dumps({'type': 'start'})]
-        if since >= step['verdict_after'] and step['verdict'] is not None:
+        if self.has_verdict(step):
             lines.append(json.dumps(step['verdict']))
         files = {'trial.ndjson': '\n'.join(lines) + '\n', 'suspend.err': ''}
         if step['boot_id']:
             files['suspend.json'] = json.dumps({'phase': 'before', 'boot_id': step['boot_id']}) + '\n'
         return files
+
+    def has_verdict(self, step):
+        return (step['ends_after'] is None and step['verdict'] is not None
+                and self.t - step['at'] >= step['verdict_after'])
+
+    def unit_state(self, step):
+        """What `systemctl is-active` prints about the trial's unit: `active` until the verdict or the unit's end."""
+        if step['unit_says'] is not None:
+            return step['unit_says']
+        if step['finishes_when_asked']:  # the verdict is written as the question is asked
+            step['verdict_after'] = self.t - step['at']
+        ended = step['ends_after'] is not None and self.t - step['at'] >= step['ends_after']
+        return 'inactive' if ended or self.has_verdict(step) else 'active'
+
+    def step_of_unit(self, unit):
+        return next(s for s in self.remote.values() if s['unit'] == unit)
 
     def run(self, argv, stdin=None, timeout=None, env=None, binary=False):
         self.calls.append({'argv': list(argv), 'stdin': stdin, 'timeout': timeout, 'env': env, 'binary': binary,
@@ -124,6 +146,14 @@ class FakeSsh(cycle.Host):
             if self.probe_status != 0:
                 return cycle.Result(self.probe_status, '', 'unoq-ssh: no address for the board.')
             return cycle.Result(0, self.probe_says, self.probe_stderr)
+        if command.startswith('sudo ') and 'journalctl' in shlex.split(command):
+            if self.quiet():
+                self.spend(8.0)
+                return cycle.Result(255, '', 'ssh: connect to host %s port 22: Operation timed out' % BOARD)
+            words = shlex.split(command)
+            assert words[:4] == ['sudo', '-S', '-p', ''] and stdin == PASSWORD + '\n', command
+            step = self.step_of_unit(words[words.index('--unit') + 1])
+            return cycle.Result(step['journal_status'], step['journal'], '')
         if command.startswith('sudo '):
             step = self.step(len(self.started_at))
             self.started_at.append(self.t)
@@ -136,16 +166,26 @@ class FakeSsh(cycle.Host):
             if step['start_status'] != 0:
                 return cycle.Result(step['start_status'], '', step['start_says'])
             words = shlex.split(command)
-            self.remote[words[words.index('--out') + 1]] = dict(step, at=self.t)
+            self.remote[words[words.index('--out') + 1]] = dict(step, at=self.t, unit=words[words.index('--unit') + 1])
             return cycle.Result(0, 'Running as unit: run-r0.service\n')
         if self.quiet():
             self.spend(8.0)
             return cycle.Result(255, empty, 'ssh: connect to host %s port 22: Operation timed out' % BOARD)
         words = shlex.split(command)
+        if words[:2] == ['systemctl', 'is-active']:
+            assert len(words) == 3 and stdin is None, command
+            state = self.unit_state(self.step_of_unit(words[2]))
+            return cycle.Result(0 if state == 'active' else 3, state + '\n')
+        if words[0] == 'test':
+            assert words[:3] == ['test', '!', '-e'] and words[4:6] == ['||', 'cat'] and words[3] == words[6], command
+            path = words[3][:-len('/trial.ndjson')]
+            return cycle.Result(0, '' if self.remote[path]['no_record'] else self.files(path)['trial.ndjson'])
         if words[0] == 'cat':
             path = words[1][:-len('/trial.ndjson')]
             assert words[1].endswith('/trial.ndjson') and path in self.remote, command
             self.spend(self.remote[path]['cat_cost'])
+            if self.remote[path]['no_record']:
+                return cycle.Result(1, '', 'cat: %s: No such file or directory' % words[1])
             return cycle.Result(0, self.files(path)['trial.ndjson'])
         assert words[:2] == ['tar', '-C'] and words[3:5] == ['-cf', '-'] and binary, command
         path = words[2].rstrip('/') + '/' + words[5]
@@ -157,7 +197,11 @@ class FakeSsh(cycle.Host):
         return cycle.Result(0, tar_of(words[5], self.files(path), step['extra']))
 
     def starts(self):
-        return [c for c in self.calls if c['argv'][1].startswith('sudo ')]
+        return [c for c in self.calls if c['argv'][1].startswith('sudo ') and 'systemd-run' in c['argv'][1]]
+
+    def questions(self):
+        """The requests about the trial's unit: `systemctl is-active`, the second read and the journal."""
+        return [c for c in self.calls if c['argv'][1].startswith(('systemctl ', 'test ')) or 'journalctl' in c['argv'][1]]
 
     def pulls(self):
         return [c for c in self.calls if c['argv'][1].startswith('tar ')]
@@ -189,7 +233,8 @@ class ACompletedRunOverSsh(SshTest):
         self.go(host, cycles=1, extra=['--alarm-s', '25', '--observe-s', '15', '--remote-dir', '/data/my trials/'])
         name = self.lines()[0]['name']
         self.assertEqual(shlex.split(host.starts()[0]['argv'][1]),
-                         ['sudo', '-S', '-p', '', 'systemd-run', '--collect', 'python3', '/home/arduino/eel/trial.py',
+                         ['sudo', '-S', '-p', '', 'systemd-run', '--unit', 'eel-trial-%s.service' % name, '--collect',
+                          'python3', '/home/arduino/eel/trial.py',
                           's2idle', '--out', '/data/my trials/' + name, '--alarm-s', '25', '--observe-s', '15'])
         self.assertEqual(shlex.split(host.pulls()[0]['argv'][1]), ['tar', '-C', '/data/my trials', '-cf', '-', name])
 
@@ -449,7 +494,8 @@ class StopConditionsOverSsh(SshTest):
 
     def test_a_verdict_seen_after_the_time_is_up_is_not_copied(self):
         # Each answered poll takes 10 s here: the one that returns the verdict began inside the 30 s and ends past it.
-        summary, host = self.stopped_at_two({'cat_cost': 10.0}, extra=['--trial-timeout-s', '30', '--alarm-s', '10',
+        # The board never sleeps, so that the questions about the unit between polls (#81) cost no 8 s unanswered.
+        summary, host = self.stopped_at_two({'cat_cost': 10.0, 'quiet_from': 100.0}, extra=['--trial-timeout-s', '30', '--alarm-s', '10',
                                                                       '--observe-s', '5'])
         self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'pull'))
         self.assertGreater(summary['trials'][1]['time_to_verdict_s'], 30)
@@ -501,7 +547,63 @@ class StopConditionsOverSsh(SshTest):
         host = FakeSsh([{'verdict': None}], clock_moves=False)
         status, summary = self.go(host, cycles=3, extra=['--trial-timeout-s', '100', '--poll-s', '2'])
         self.assertEqual((status, summary['stopped']), (1, 'timed_out'))
-        self.assertLessEqual(len(host.calls), 60)
+        # The probe, the start, and 51 polls of a 100 s limit at 2 s, each one request for the record and, the record
+        # holding no verdict, one question about the unit (#81).
+        self.assertLessEqual(len(host.calls), 2 + 2 * 51)
+        self.assertEqual(len(host.questions()), 51)
+
+
+class AUnitThatEndsWithNoVerdictOverSsh(SshTest):
+    """Issue #81 over SSH: a trial whose unit exits without writing a verdict, on a board that stays awake."""
+
+    ENDS = {'ends_after': 0.5, 'no_record': True, 'quiet_from': 1e9}
+
+    def test_the_issues_case_is_reported_at_once_with_what_the_unit_said(self):
+        host = FakeSsh([{}, self.ENDS])
+        status, summary = self.go(host, cycles=3)
+        failure = summary['first_failure']
+        self.assertEqual((status, summary['stopped'], failure['phase'], failure['device_returned']),
+                         (1, 'unit_ended', 'wait_verdict', True))
+        self.assertEqual(len(host.starts()), 2)
+        unit = self.lines()[1]['unit']
+        self.assertTrue(failure['detail'].startswith('unit %s is inactive and its record holds no verdict' % unit))
+        self.assertIn('FileExistsError', failure['detail'])
+        self.assertLess(host.calls[-1]['t'] - host.starts()[1]['t'], 5.0)
+        self.assertEqual(len(host.pulls()), 1)
+
+    def test_the_questions_and_what_goes_on_their_stdin(self):
+        host = FakeSsh([self.ENDS])
+        self.go(host, cycles=1)
+        last = host.questions()[-3:]  # before them, the unit was asked about at a poll that found it running
+        self.assertEqual({shlex.split(c['argv'][1])[0] for c in host.questions()[:-3]}, {'systemctl'})
+        self.assertEqual([shlex.split(c['argv'][1])[:2] for c in last], [['systemctl', 'is-active'], ['test', '!'],
+                                                                         ['sudo', '-S']])
+        self.assertEqual([c['stdin'] for c in last], [None, None, PASSWORD + '\n'])
+        self.assertTrue(all(c['env'] == {'UNOQ_HOST': BOARD} for c in host.questions()))
+        self.assertNotIn(PASSWORD, self.everything_written({}))
+
+    def test_a_unit_still_running_or_not_answering_is_not_an_end(self):
+        for step in (dict(self.ENDS, unit_says='active'), dict(self.ENDS, unit_says=''),
+                     {'verdict': None, 'quiet_from': 1e9}):
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as d:
+                self.out = pathlib.Path(d) / 'run'
+                _, summary = self.go(FakeSsh([step]), cycles=1, extra=['--trial-timeout-s', '60'])
+                self.assertEqual((summary['stopped'], summary['first_failure']['phase']), ('timed_out', 'wait_verdict'))
+
+    def test_a_verdict_written_as_the_unit_is_asked_about_is_a_verdict(self):
+        host = FakeSsh([{'verdict_after': 1e9, 'finishes_when_asked': True, 'quiet_from': 1e9}])
+        status, summary = self.go(host, cycles=1)
+        self.assertEqual((status, summary['trials'][0]['outcome']), (0, 'pass'))
+        self.assertFalse([c for c in host.questions() if 'journalctl' in c['argv'][1]])
+
+    def test_an_unanswered_poll_asks_nothing_about_the_unit(self):
+        host = FakeSsh()
+        status, _ = self.go(host, cycles=1)
+        self.assertEqual(status, 0)
+        start = host.starts()[0]['t']
+        for c in host.questions():  # the board is quiet from 1 s to 22 s after the start, in which no poll is answered
+            self.assertFalse(1.0 <= c['t'] - start < 22.0 - 8.0, c)
+            self.assertEqual(shlex.split(c['argv'][1])[0], 'systemctl')
 
 
 class RefusalsOverSsh(SshTest):

@@ -2182,3 +2182,98 @@ tests show against a fake adapter.
 clock on both control paths, with a stand-in for `bughopper.py`'s results, and
 single mutations (`docs/VALIDATION.md`). **Nothing here has run on the board or
 the BugHopper**: the operator runs it on the bench (#83 stays open for it).
+
+## D51 — the operator approves D49 as written (2026-11-20)
+
+Issue #94. D49 (the console command tool's password handling, `host/concmd.py`,
+REQ-032, PR #92) was the lab's decision, written with the change that made the
+tool. **Decided by the operator, the repository's owner, on 2026-11-20: D49 is
+approved as written.** D49 is not edited; it stands as the rule.
+
+What this changes: D49 is now the operator's decision as well as the lab's, so
+a change to where the password comes from, where it is typed or how it is kept
+out of every record needs a new entry that supersedes D49, not a revision of
+the tool alone.
+
+What it does not change: no code, no requirement and no record. Approval of the
+rules is not evidence that the tool keeps them on the bench: `host/concmd.py`
+has run against fakes only, not against the BugHopper, its driver or the board,
+and its first run with the operator is still open in #83.
+
+## D52 — a VOL_DOWN pulse timed by the host is a wake source of the lab and counts toward AC-003 (2026-11-20)
+
+Issue #94. D50 made `host/cycle.py --vol-down-at-s` pulse the BugHopper's
+CBUS3 (VOL_DOWN) a set time after each trial's start, and left open the
+operator's question in `SPEC.md` (the BugHopper as lab equipment): whether such
+a pulse is a wake source of the lab, which REQ-010's selector between the
+recorder and the microcontroller does not describe, and whether a trial woken
+by it can count toward AC-003, whose pulse the procedure has timed by the
+recorder. **Decided by the operator on 2026-11-20: a VOL_DOWN pulse timed by the
+host through the adapter's control tool (REQ-031) is a wake source of the lab,
+beside REQ-010's selector, and a trial woken by it counts toward AC-003 as an
+external wake.** D50 is not edited.
+
+What this changes: `SPEC.md` names the host-timed pulse in REQ-010 and AC-003,
+and REQ-025 no longer says the question is open. The sentence `ac_003` in
+`cycle.py`'s summary says the wake counts toward AC-003 and that the run does
+not meet it. The part of the BugHopper item in `SPEC.md` that asked this is
+resolved.
+
+What it does not change:
+
+- **AC-003's other conditions.** The same boot ID, a positive suspended
+  duration, exactly one wake pulse, no rise in the failed-suspend count and a
+  valid energy window are all still required. `cycle.py` measures no energy,
+  so no trial it drives meets AC-003, and no trial meets AC-003 until the
+  INA228 is on the bench (#30). The summary's `ac_003_claimed` stays false;
+  nothing in a verdict or a summary says AC-003, AC-004 or AC-006 is met.
+- **REQ-010.** The recorder's and the microcontroller's outputs stay selected
+  in hardware and never connected to each other. The host's pulse is not a
+  third position of that selector.
+- **The rest of the BugHopper item.** Whether its console becomes a control
+  path for trials beside adb and SSH, and whether CBUS2 is the recovery
+  control of #14 (which needs a deliberately hung board first), were not
+  decided and stay open in `SPEC.md`.
+- **What has been shown.** `cycle.py`'s pulse has run against fakes only; the
+  3 of 3 wakes of 2026-11-18 were timed by hand with scratch tools
+  (`trials/voldown-wake-2026-11-18T013603Z/`). The time from the start command
+  to the suspend, LATE_S and PULSE_CAP_S remain candidates (D50).
+
+## D53 — the Bridge router's UART is a supported wake path (2026-11-20)
+
+Issue #94, for #57. With `ttyHS1`'s `power/wakeup` attribute enabled, traffic
+from the Bridge sketch on the router's UART woke Linux from s2idle: 4 of 4 with
+a scratch sketch and 0 of 3 with the attribute disabled (2026-11-16,
+`trials/bridge-2026-11-16T205136Z/` and `bridge-2026-11-16T205559Z-repeat/`), then 100 of 100 on one boot through
+`uno_q_wake_bridge` and `trial.py --probe rpc --arm-ms N --uart-wakeup enabled`
+(`trials/mcuwake-x100-2026-11-16T221933Z/`). `SPEC.md` left open whether that
+is a wake path of the lab or only a trial, since REQ-010 speaks of a pulse
+selected in hardware and the procedure wires that pulse to VOL_DOWN. **Decided
+by the operator on 2026-11-20: a wake initiated by the STM32 over the Bridge
+(MessagePack-RPC through the router, with the router UART's `power/wakeup`
+enabled, REQ-027 to REQ-029) is a supported wake path of the lab, beside the
+VOL_DOWN pin.**
+
+What this changes: the open decision in `SPEC.md` is removed, and REQ-010 names
+the path. A trial that uses it is a trial of a supported path, not an
+experiment.
+
+What it does not change:
+
+- **The independent sketch.** `firmware/uno_q_wake` keeps no Bridge
+  dependency (REQ-011), so that a Linux-side failure cannot be confused with
+  the microcontroller stopping. The Bridge path is `firmware/uno_q_wake_bridge`
+  only, and it depends on the router running and on its start order: a router
+  restarted on its own forgets the calls until the STM32 is reset (REQ-027,
+  D47, #87).
+- **The VOL_DOWN pin.** The procedure's wake through VOL_DOWN stays the
+  path the fixture is built for; this one is beside it, not in place of it.
+- **Acceptance.** Whether a trial woken over the Bridge meets AC-004 was not
+  decided. AC-004 is AC-003 plus heartbeat edges, and AC-003's "exactly one
+  wake pulse" is an edge on the wake line the recorder observes, which a wake
+  over the UART does not make. It is listed as open in `SPEC.md`. No trial
+  meets AC-003 or AC-004 without a valid energy window in any case.
+- **What is not known.** Which notification wakes Linux, and how long after
+  its first byte, is still not established, and nothing has run on header
+  power (#57, #73). All the wakes above were on a USB-powered board with no
+  fixture.

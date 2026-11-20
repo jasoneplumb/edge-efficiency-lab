@@ -24,7 +24,10 @@ BugHopper on JCTL the host can read the console, power-cycle the board,
 enter flashing mode and pulse VOL_DOWN, which wakes Linux from s2idle (#77). A Linux
 reboot and a power cycle both reset the STM32, and the Bridge sketch is now built
 "Wait for Linux" so that it registers with the router after either: no upload
-after a reboot is needed (#78). The records are in `targets/uno-q/trials/` and the
+after a reboot is needed (#78). On 2026-11-20 the operator decided that
+a VOL_DOWN pulse timed by the host counts toward AC-003, whose energy window
+is still required, and that the Bridge router's UART is a supported wake path
+(D52, D53). The records are in `targets/uno-q/trials/` and the
 account in `docs/VALIDATION.md`. Never write a power, timing or wake figure into this repository without the
 trace that produced it, and label datasheet, upstream and default values as
 candidates.

@@ -178,7 +178,9 @@ class APulseThatWakes(WakeTest):
         self.assertEqual((wake['source'], wake['at_s'], wake['ms'], wake['adapter_serial'], wake['backstop_s'],
                           wake['late_limit_s'], wake['ac_003_claimed']),
                          ('host_timed_vol_down', AT, 200, HOPPER, ALARM - 5, cycle.LATE_S, False))
-        self.assertIn('open decision', wake['ac_003'])
+        self.assertIn('counts toward AC-003', wake['ac_003'])
+        self.assertIn('energy window', wake['ac_003'])
+        self.assertIn('does not meet AC-003', wake['ac_003'])
         self.assertEqual(summary['trials'][0]['wake_checks']['woke_before_backstop'], True)
 
     def test_the_adapter_is_asked_its_status_before_the_first_trial_and_the_pulse_precedes_the_wait(self):

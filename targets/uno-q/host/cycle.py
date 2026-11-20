@@ -64,8 +64,9 @@ made (`vol_down_pulsed`), started on time and returned before the backstop
 `wake_fail`. The adapter is asked for its `status` before the first trial,
 and a run is refused unless it answers in I/O mode with nothing held. The
 summary names the wake source, `host_timed_vol_down`, and claims no
-acceptance criterion: whether such a trial counts toward AC-003 is an open
-decision in SPEC.md, and `ac_003_claimed` is always false.
+acceptance criterion: such a wake counts toward AC-003 (D52), but AC-003 also
+needs a valid energy window, which this script does not measure, so
+`ac_003_claimed` is always false.
 
 What it does not do: recover a board that does not come back. It has no power
 switch to actuate. Such a run ends `timed_out` with `device_returned` false and
@@ -113,8 +114,8 @@ VOL_DOWN_DEFAULT_MS = 200
 LATE_S = 1.0         # a pulse not started within this of its time is not sent: a candidate, as is the margin
 PULSE_CAP_S = 15     # for one bughopper.py run: its worst case is about 8 transfers of 1 s and the pulse itself
 WAKE_SOURCE = 'host_timed_vol_down'
-AC_003 = ('whether a trial woken by a pulse the host timed counts toward AC-003 is an open decision in SPEC.md; '
-          'this run claims nothing toward it')
+AC_003 = ('a wake by a VOL_DOWN pulse the host timed counts toward AC-003 (D52), which also needs a valid energy window; '
+          'this run measures no energy, so it does not meet AC-003 and claims nothing toward it')
 
 
 class Result:
@@ -634,7 +635,7 @@ def run(a, host):
         'type': 'summary', 'serial': a.serial, 'mode': a.mode, 'out': str(out),
         'control': control.name, 'host': control.address, 'reboot_between_trials': control.reboots,
         'trial_options': a.trial_options,
-        # None: this script drives no wake. Never a claim toward an acceptance criterion (SPEC.md, open decisions).
+        # None: this script drives no wake. Never a claim toward an acceptance criterion: it measures no energy (D52).
         'wake': None if a.vol_down_at_s is None else {
             'source': WAKE_SOURCE, 'at_s': a.vol_down_at_s, 'ms': a.vol_down_ms, 'adapter_serial': a.bughopper_serial,
             'backstop_s': a.alarm_s - a.vol_down_margin_s, 'late_limit_s': LATE_S, 'ac_003_claimed': False,

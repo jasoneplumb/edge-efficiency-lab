@@ -1947,3 +1947,164 @@ Each trial line carries its `unit`.
 `journalctl` do with these commands. The change has run against the fake
 command runner only. Until one provoked case runs on the board with an
 operator present (#81 stays open for it), the three commands are candidates.
+
+## D49 — a command over the console: the password from the environment, typed at one prompt, never written (2026-11-20)
+
+Issue #83. The scratch `concmd.py` (`trials/image-survey-2026-11-18/tools/`)
+logged in on the board's serial console with a password from an environment
+variable and ran one command. D46 left it out of the supported tools on
+purpose: `host/console.py` writes everything it sends into its trace, and a
+tool that types a password into a channel this lab records needs its own
+decision on where the password comes from, how it is kept out of the record,
+and how a command's end is recognised. This is that decision. The tool is
+`host/concmd.py`. It finds and opens the BugHopper's port with `console.py`'s
+own code (REQ-030), and it adds nothing to the board's side. Before the PR
+was opened, an Opus review of the first version for every path by which the
+password could reach a file, a trace, stdout, stderr, an exception's message,
+the process list or the port outside a login found five problems and nine
+points of hardening, and a second pass over the fixes found four more and
+three points of hardening. The rules below are the version after both.
+
+**Decided, the password comes from an environment variable named by
+`--password-env`, and from nowhere else**, as `cycle.py`'s sudo password does
+(D37). Rejected:
+
+- *A command-line argument.* It is in the process list for the life of the
+  run and in the shell's history after it.
+- *A file with restrictive permissions, refused otherwise.* It is a second
+  copy at rest on the bench host that someone has to create and remove, and
+  it protects against nobody the variable does not: both are readable by the
+  operator's own user and by root. It can be added beside the variable later.
+- *Asking on the terminal.* The tool is meant to run from scripts as well as
+  by hand, with one JSON result; a prompt needs a terminal.
+
+No option takes a password, and the parser takes no abbreviation, so `--pass`
+is not read as `--password-env`. Its refusals repeat nothing that was given:
+a word it does not recognise is counted, and a message of argparse's own that
+quotes a value (an invalid number, `-h` with letters after it) keeps only the
+argument's name, so a password typed on the command line by mistake stays off
+stderr. The docstring's example reads the variable with `read -rs`, which
+keeps it out of the shell's history too.
+
+**Decided, what is refused before any port is looked for, with nothing said
+of the password:** the variable unset or empty (`password-env-unset`; the
+option's value is not echoed, in case it is the password); a password with a
+control character, which the console would act on, one shorter than 4 bytes,
+which would mark ordinary text all through the record, or one inside the
+marker, or one inside anything else the tool types or writes of its own
+(`exit`, the frame the command is typed in, a record's keys and fixed words,
+its own messages), where its redaction would show it to anyone who knows the
+form (`password-unusable`); and a password that the command, `--user` or
+`--hostname` holds (`password-in-argument`), because it would be typed where
+the console echoes it and a shell keeps it in its history. A signal before
+the port is used is a refusal too, `interrupted`: nothing has been typed, so
+there is nothing to end.
+
+**Decided, the password is typed at one place only.** The prompts are matched
+whole, on the unfinished line after colour codes and carriage returns are
+removed (CSI codes, OSC codes such as the `ESC ] 104` the board's console
+printed after a getty restart in `bridge-reboot-2026-11-18`, string codes and
+two-byte codes), against the board's host name (`--hostname`, default `uno-q`, as the
+console printed it on 2026-11-18), each prompt ending in one space:
+`uno-q login:`, then, after the user name is typed, `Password:` only when the line before it is exactly the echo
+`uno-q login: arduino`. Any answer must have been followed by 0.2 s of
+nothing, measured from the read that brought it, and must begin on a line
+that started after what was last typed. What the port held when it was
+opened is read and recorded before anything is typed. A shell prompt is
+`NAME@uno-q:DIR$` or `#`, and a space, where DIR may hold spaces. A failed login is not tried again. The first
+version matched the end of whatever a read returned; the review showed a log
+follower on a logged-in console, whose reads ended `pam_unix(login:` and then
+`bad password:`, getting the user name and the password typed into the shell
+it was running in. With the rules above that console is answered with nothing
+but the wake, and so is another host's login (a `telnet` session showing
+`rpi login:`).
+
+**Decided, the password is never written: what is written passes one
+function.** Every record the tool writes to the trace, the result on stdout
+and every refusal go through one function that replaces each occurrence of
+the password in every string, keys included, overlapping occurrences as one.
+In text it also replaces the forms `repr()` and `ascii()` give it, because an
+exception's message quotes a path that way, and the first version's
+`trace-unwritable` for a path holding the password left it there. A console
+line's bytes are scrubbed before its `hex` is taken. The trace's `sent` record
+for the password holds the fixed marker `[redacted]` and `redacted` true, and
+not its length, without relying on that function. A console line is written
+only when its newline arrives. Bytes that are not a whole line are withheld,
+with neither their text nor their length written, and the result has no count
+of bytes received, from which the length could be worked out: those left with no newline at the end
+(usually the last prompt), and a line past 64 KiB, which ends the run, up to
+its newline. The first version marked a tail that could begin the password
+instead; the review showed that whether a mark appeared then said what the
+password begins with, and the second pass that a withheld echo's length is
+the password's. Nothing is copied to stderr, no child process is
+started, the trace is created readable by its owner alone, core files are
+disabled, and the port is asked for exclusive use (`TIOCEXCL`), so that a
+recorder opened after this tool cannot take half of what the board sends.
+
+**The limits, stated.** A password that is a word of the console's own text
+(its banner, a prompt, a command's output) or of an operating system's error
+message is replaced there too, and its redaction there shows it to a reader
+who knows that text; only what this tool writes of its own is refused. The
+replacement is of whole occurrences. An echo of
+the password that another writer on the console splits (a kernel message in
+the middle of it) leaves its pieces unmarked, and a program that already had
+the port open when the tool started reads its share of the bytes and records
+them by its own rules. The defence against both is that the password is typed
+only at a password prompt, where `login` has turned the echo off; the
+scrubbing is a second line, not the first. Whether the FT230X's driver
+honours `TIOCEXCL` is a candidate: a pseudo-terminal on the macOS bench host
+does not.
+
+**Decided, the command's end is a line the shell prints, with a nonce.** The
+command is typed as one line,
+`echo "EEL-""BEGIN-<nonce>"; COMMAND; echo "EEL-""END-<nonce>:$?"`, with a
+nonce of 16 hex digits new to each run, drawn again (up to 8 times) when the
+line typed or the END line would hold the password. The shell's echo of the typed line
+holds `EEL-""END-`, which the quotes split, and never the line it prints; a
+nonce from another run cannot end this one. The output is the lines between
+BEGIN and END, the text before END on its line included, and the exit status
+is END's number. END is found in the line as it arrived; an occurrence of the
+password that runs from the output into the END line is cut off the output
+and marked, so a piece of it is not kept and the end is still found. `concmd.py` did the same with
+the mark split in two, a nonce from the clock and no exit status. Rejected:
+*the next shell prompt*, which a command's own output can print; *a quiet
+time*, which a command that pauses would end early. A command that does not
+end in `--timeout-s` (default 30 s, a candidate, as the scratch tool's) is
+sent one Ctrl-C and the run ends `timed_out`. One that ends in `&`, `;`, `|` or
+`\`, holds a control character or is not UTF-8 is the parser's refusal. A
+command the shell refuses to parse prints no BEGIN line and is found by the
+time limit, not sooner.
+
+**Decided, a login this tool made, or may have made, is ended by it.**
+Whatever ended the run but a lost port, `exit` is typed and the login prompt
+waited for, so a shell is not left logged in on a console anyone with the
+adapter can reach. The login counts as possibly made from the moment before
+the password is typed, so a trace that cannot take the record of it, or a
+signal just after it, still ends the login. An `exit` at a login prompt, when
+the password was wrong after all, is a user name that will time out. A shell
+found logged in is left as it was found. SIGINT, SIGTERM and SIGHUP end the
+run the same way, as `interrupted`, `terminated` and `hung_up`.
+
+**Decided, the result.** One `command_end` record, the trace's last line and
+the one object on stdout: `outcome` (`completed`, `login_failed`, `timed_out`
+with the phase, one of the three signals, `line_too_long`, `port_lost` or
+`internal_error`), `exit_status`, `output`, whether a login was made and
+ended, and what the cleanup did. Exit status 0 only when the command ended
+with status 0 and any login made was ended, 1 otherwise, 2 for a refusal
+with no trace.
+
+**Candidates, none measured.** That the board's getty and login end their
+prompts, `uno-q login:` and `Password:`, with one space and no newline (the
+login prompt is in `tools-bughopper-2026-11-18T025457Z`; the password prompt is
+not in any record), echo the user name, and print `Login incorrect` about 3 s
+after a wrong password; that `login` turns the echo off before its password
+prompt is quiet for 0.2 s; that the `arduino` user's prompt is
+`arduino@uno-q:DIR$` and a space, after colour codes, and its shell one in which
+`"EEL-""END-"` is `EEL-END-` and `$?` is the last command's status; the
+0.2 s, 10 s and 30 s limits.
+
+**Evidence and its limit.** Tests against a fake board on a fake port and a
+fake clock, which answers as a getty and a shell would, with a leak check
+that tests show failing when the scrubbing is removed, and single mutations
+(`docs/VALIDATION.md`). **The tool has not run against the BugHopper, its
+driver or the board.**

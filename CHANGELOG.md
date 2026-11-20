@@ -59,6 +59,8 @@ Inception, 2026-11-15. The repository is created from the benchseed template and
 
 - `docs/VALIDATION.md` and `targets/uno-q/trials/`: `host/bughopper.py` and `host/console.py` run against the adapter and the board: status, a VOL_DOWN pulse that woke Linux from s2idle with its control, a console recording across a suspend, and a power cycle (#77)
 
+- `docs/VALIDATION.md`: `deep`'s `EINVAL` read against upstream Linux `v6.16` and `v7.0`: it is the mapping of PSCI's invalid-parameters, invalid-address or an unnamed reply, not of a denial; the boot line's `-3` is a denied request for PC mode; the six `6.16` images run the firmware in OSI mode. Candidates and next board checks (`pm_test=core`, the raw reply, the boot firmware's version). Source reading only, nothing run on the board (#28)
+
 ### Fixed
 - `targets/uno-q/host/analyze.py`: a `parse_error` record is placed between the timed records written before and after it and counted only in windows that span overlaps. One corrupt line anywhere in a trace used to make `valid_energy` false for every window (#3)
 - `targets/uno-q/host/capture.py`: a lost recorder ends the capture at once with exit status 1, where it used to stop recording and wait for the operator's next line. Every capture now ends with a `capture_end` record naming the reason, so a trace without one is known to be truncated (SPEC REQ-016, D27). The first change to an imported file. Tested against a fake serial module and, by hand, pyserial 3.5 on a pseudo-terminal; not against a Pico (#4)

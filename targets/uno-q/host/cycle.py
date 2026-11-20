@@ -52,6 +52,21 @@ has --trial-timeout-s from its start command to its verdict, and the run stops
 at the first trial that does not pass or does not finish. It never starts
 another trial after that one.
 
+A wake driven from the host (issue #83): with --vol-down-at-s S, the run
+sleeps after each trial's start command until S seconds after it was sent,
+runs `bughopper.py --serial SERIAL vol-down-pulse --ms MS` beside this file,
+and only then waits for the verdict. The RTC alarm stays the backstop. A pulse
+that cannot be started within LATE_S of its time is not sent. Three checks of
+this script's own are added to a trial whose verdict passed: the pulse was
+made (`vol_down_pulsed`), started on time and returned before the backstop
+(`vol_down_on_time`), and Linux was suspended no longer than --alarm-s less
+--vol-down-margin-s (`woke_before_backstop`); one that fails ends the trial
+`wake_fail`. The adapter is asked for its `status` before the first trial,
+and a run is refused unless it answers in I/O mode with nothing held. The
+summary names the wake source, `host_timed_vol_down`, and claims no
+acceptance criterion: whether such a trial counts toward AC-003 is an open
+decision in SPEC.md, and `ac_003_claimed` is always false.
+
 What it does not do: recover a board that does not come back. It has no power
 switch to actuate. Such a run ends `timed_out` with `device_returned` false and
 the board is left as it is, so this is a tool for an operator who is present,
@@ -91,6 +106,15 @@ SSH_NO_ANSWER = 255  # ssh's own exit status when it reached or logged in to not
 OWNED = ('--out', '--alarm-s', '--observe-s', '--reboot-if-usb-lost')  # trial.py options this script sets itself
 UNIT_ENDED = ('inactive', 'failed')  # what `systemctl is-active` prints for a unit not running; nothing else is an end
 JOURNAL_LINES = 20   # of an ended unit's journal, asked for; the record keeps the last CHARS_KEPT characters
+BUGHOPPER = HERE / 'bughopper.py'
+BUGHOPPER_ENV = 'BUGHOPPER_SERIAL'
+VOL_DOWN_MS = (50, 500)  # bughopper.py's own bounds for vol-down-pulse --ms, checked here so a run fails at its start
+VOL_DOWN_DEFAULT_MS = 200
+LATE_S = 1.0         # a pulse not started within this of its time is not sent: a candidate, as is the margin
+PULSE_CAP_S = 15     # for one bughopper.py run: its worst case is about 8 transfers of 1 s and the pulse itself
+WAKE_SOURCE = 'host_timed_vol_down'
+AC_003 = ('whether a trial woken by a pulse the host timed counts toward AC-003 is an open decision in SPEC.md; '
+          'this run claims nothing toward it')
 
 
 class Result:
@@ -163,6 +187,56 @@ def record_of(remote):
 def unit_of(name):
     """The systemd unit a trial runs as, named here so that it can be asked about (issue #81)."""
     return 'eel-trial-%s.service' % name
+
+
+def bughopper(host, a, *words, timeout=COMMAND_CAP_S):
+    """Run bughopper.py beside this file on the adapter named. (the command's Result, its one JSON object or None)."""
+    r = host.run([sys.executable, str(BUGHOPPER), '--serial', a.bughopper_serial, *words], timeout=timeout)
+    found = objects(r.stdout) if isinstance(r.stdout, str) else []
+    return r, (found[-1] if found else None)
+
+
+def adapter_ready(host, a):
+    """Refused unless the adapter answers `status` in I/O mode with no output held: asked once, before any trial."""
+    r, result = bughopper(host, a, 'status')
+    if r.status != 0 or not result or result.get('ok') is not True or result.get('io_mode') is not True \
+            or result.get('held') != []:
+        detail = 'timed out' if r.timed_out else json.dumps(result) if result else said(r)
+        raise Refusal('bughopper-unavailable', serial=a.bughopper_serial, detail=detail[:CHARS_KEPT])
+
+
+def pulse(host, a, started):
+    """The host-timed VOL_DOWN pulse of one trial: sleep until its time, then run bughopper.py. Returns its record."""
+    due = started + a.vol_down_at_s
+    host.sleep(max(due - host.now(), 0))
+    at = host.now()
+    w = {'source': WAKE_SOURCE, 'at_s': a.vol_down_at_s, 'ms': a.vol_down_ms, 'late_s': round(at - due, 3),
+         'sent_s': None, 'returned_s': None, 'exit_status': None, 'result': None, 'detail': None}
+    if at - due > LATE_S:
+        w['detail'] = 'not sent: %.3f s after its time, more than %g s' % (at - due, LATE_S)
+        return w
+    r, result = bughopper(host, a, 'vol-down-pulse', '--ms', str(a.vol_down_ms), timeout=PULSE_CAP_S)
+    # A run killed at its limit did not return: it has no return time, and the line's state is not known.
+    w.update(sent_s=round(at - started, 3), returned_s=None if r.timed_out else round(host.now() - started, 3),
+             exit_status=r.status, result=result)
+    if r.timed_out:
+        w['detail'] = 'bughopper.py did not return in %d s; whether VOL_DOWN was released is not known' % PULSE_CAP_S
+    elif result is None:
+        w['detail'] = 'bughopper.py gave no JSON object: ' + said(r)
+    elif result.get('ok') is not True:
+        why = result.get('failure') or result.get('error')
+        w['detail'] = '%s: %s' % (why, result.get('detail')) if result.get('detail') else str(why)
+    return w
+
+
+def wake_checks(a, w, suspended):
+    """This script's checks of a host-timed wake, beside the verdict's: the pulse made, on time, and the wake early."""
+    backstop = a.alarm_s - a.vol_down_margin_s
+    result = w['result'] or {}
+    return {'vol_down_pulsed': w['exit_status'] == 0 and result.get('ok') is True,
+            'vol_down_on_time': w['sent_s'] is not None and w['returned_s'] is not None and w['returned_s'] < backstop,
+            'woke_before_backstop': isinstance(suspended, (int, float)) and not isinstance(suspended, bool)
+            and suspended <= backstop}
 
 
 def unit_ended(control, password, unit, remote, deadline):
@@ -471,7 +545,8 @@ def trial(host, a, control, password, index, out):
     remote = a.remote_dir.rstrip('/') + '/' + name
     rec = {'type': 'trial', 'cycle': index, 'name': name, 'unit': unit_of(name), 'outcome': None, 'phase': None,
            'detail': None, 'failed_checks': None, 'estimated_suspended_s': None, 'time_to_drop_s': None, 'time_to_return_s': None,
-           'time_to_verdict_s': None, 'device_returned': None, 'boot_id': None, 'dir': None}
+           'time_to_verdict_s': None, 'device_returned': None, 'boot_id': None, 'dir': None, 'wake': None,
+           'wake_checks': None}
 
     def end(outcome, phase=None, detail=None):
         rec.update(outcome=outcome, phase=phase, detail=detail)
@@ -484,6 +559,9 @@ def trial(host, a, control, password, index, out):
         return end('timed_out', 'start')
     if r.status != 0:
         return end('start_failed', 'start', said(r, password))
+
+    if a.vol_down_at_s is not None:  # before the wait: the run sleeps until the pulse's time, then waits as before
+        rec['wake'] = pulse(host, a, started)
 
     local = out / name
     failure = control.collect(a, rec, password, started, deadline, remote, local)
@@ -504,6 +582,12 @@ def trial(host, a, control, password, index, out):
         # The wrapper's own error, or why the trial stopped before the suspend; trial.py sets one of them at most.
         why = (verdict.get(k) for k in ('error', 'stopped_before_suspend'))
         return end('verdict_fail', 'verdict', next((w for w in why if isinstance(w, str)), None))
+    if rec['wake'] is not None:
+        rec['wake_checks'] = checks = wake_checks(a, rec['wake'], rec['estimated_suspended_s'])
+        failed = sorted(k for k, ok in checks.items() if not ok)
+        if failed:
+            rec['failed_checks'] = failed
+            return end('wake_fail', 'wake', rec['wake']['detail'])
     return end('pass')
 
 
@@ -522,6 +606,8 @@ def run(a, host):
     control = CONTROLS[a.control](host, a)
     try:
         control.probe(password)
+        if a.vol_down_at_s is not None:
+            adapter_ready(host, a)
     except Refusal:
         out.rmdir()  # ours and empty; a run that made no trial leaves nothing behind
         raise
@@ -548,6 +634,11 @@ def run(a, host):
         'type': 'summary', 'serial': a.serial, 'mode': a.mode, 'out': str(out),
         'control': control.name, 'host': control.address, 'reboot_between_trials': control.reboots,
         'trial_options': a.trial_options,
+        # None: this script drives no wake. Never a claim toward an acceptance criterion (SPEC.md, open decisions).
+        'wake': None if a.vol_down_at_s is None else {
+            'source': WAKE_SOURCE, 'at_s': a.vol_down_at_s, 'ms': a.vol_down_ms, 'adapter_serial': a.bughopper_serial,
+            'backstop_s': a.alarm_s - a.vol_down_margin_s, 'late_limit_s': LATE_S, 'ac_003_claimed': False,
+            'ac_003': AC_003},
         # True: every trial's record names the one boot. False: two records name different boots. None: not known.
         'same_boot': False if len(boots) > 1 else True if trials and all(t['boot_id'] for t in trials) else None,
         'boot_ids': boots,
@@ -557,7 +648,8 @@ def run(a, host):
         'first_failure': failure and {k: failure[k] for k in ('cycle', 'name', 'outcome', 'phase', 'detail',
                                                              'failed_checks', 'device_returned')},
         'trials': [{k: t[k] for k in ('cycle', 'name', 'outcome', 'estimated_suspended_s', 'time_to_drop_s',
-                                      'time_to_return_s', 'time_to_verdict_s', 'boot_id')} for t in trials],
+                                      'time_to_return_s', 'time_to_verdict_s', 'boot_id', 'wake_checks')}
+                   for t in trials],
     }
     (out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     return summary
@@ -623,6 +715,15 @@ def parse(argv=None):
     p.add_argument('--poll-s', type=seconds, default=2, help='interval between polls of the control path (default 2)')
     p.add_argument('--alarm-s', type=int, default=20, help="trial.py's RTC alarm (default 20)")
     p.add_argument('--observe-s', type=int, default=30, help="trial.py's observation after the resume (default 30)")
+    p.add_argument('--vol-down-at-s', type=seconds,
+                   help='pulse VOL_DOWN through the BugHopper this long after each trial\'s start command; the RTC '
+                        'alarm is the backstop (default: no pulse)')
+    p.add_argument('--vol-down-ms', type=int,
+                   help='the pulse\'s length, %d to %d (default %d)' % (VOL_DOWN_MS + (VOL_DOWN_DEFAULT_MS,)))
+    p.add_argument('--vol-down-margin-s', type=seconds,
+                   help='a wake counts as before the RTC alarm when the suspend lasted this much less (default 5)')
+    p.add_argument('--bughopper-serial', default=os.environ.get(BUGHOPPER_ENV),
+                   help='the BugHopper\'s USB serial number, never a device path (default: $%s)' % BUGHOPPER_ENV)
     a = p.parse_args(argv)
     a.trial_options = trial_options
     if not 1 <= a.cycles <= MAX_CYCLES:
@@ -637,6 +738,23 @@ def parse(argv=None):
         p.error('--trial-timeout-s must exceed --alarm-s plus --observe-s, or no trial can finish inside it')
     if a.poll_s < 0.1:
         p.error('--poll-s below 0.1')
+    if a.vol_down_at_s is None:
+        if a.vol_down_ms is not None or a.vol_down_margin_s is not None:
+            p.error('--vol-down-ms and --vol-down-margin-s need --vol-down-at-s')
+    else:
+        a.vol_down_ms = VOL_DOWN_DEFAULT_MS if a.vol_down_ms is None else a.vol_down_ms
+        a.vol_down_margin_s = 5.0 if a.vol_down_margin_s is None else a.vol_down_margin_s
+        serial = a.bughopper_serial
+        if not serial or '/' in serial or serial != ''.join(serial.split()):
+            p.error('--vol-down-at-s needs --bughopper-serial (or $%s), the adapter\'s USB serial number, not a '
+                    'device path' % BUGHOPPER_ENV)
+        if not VOL_DOWN_MS[0] <= a.vol_down_ms <= VOL_DOWN_MS[1]:
+            p.error('--vol-down-ms must be %d to %d, as bughopper.py takes it' % VOL_DOWN_MS)
+        if not 0 < a.vol_down_margin_s < a.alarm_s:
+            p.error('--vol-down-margin-s must be above 0 and below --alarm-s')
+        if not 0 < a.vol_down_at_s or a.vol_down_at_s + LATE_S >= a.alarm_s - a.vol_down_margin_s:
+            p.error('--vol-down-at-s, and %g s more for a late start, must fall before --alarm-s less '
+                    '--vol-down-margin-s, or a wake cannot be told from the backstop' % LATE_S)
     for word in trial_options:
         flag = word.split('=', 1)[0]  # trial.py takes abbreviations, so any prefix of an option set here is one too
         if len(flag) > 2 and any(owned.startswith(flag) for owned in OWNED):

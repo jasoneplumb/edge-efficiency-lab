@@ -2108,3 +2108,77 @@ fake clock, which answers as a getty and a shell would, with a leak check
 that tests show failing when the scrubbing is removed, and single mutations
 (`docs/VALIDATION.md`). **The tool has not run against the BugHopper, its
 driver or the board.**
+
+## D50 — a VOL_DOWN pulse timed by the host becomes a cycle option, recorded as host-timed and claiming nothing (2026-11-20)
+
+Issue #83, the second item. On 2026-11-18 a CBUS3 pulse from the BugHopper
+woke Linux from s2idle 3 times of 3, timed by hand from the host 22 to 23 s
+into each trial (`trials/voldown-wake-2026-11-18T013603Z/`), and the same was
+done once more through `bughopper.py` (`tools-bughopper-2026-11-18T025457Z`).
+`host/cycle.py` could not drive it: the pulse was a second command typed at
+the right moment. `trial.py --arm-ms` does the same for the STM32's countdown
+(D39), with the RTC alarm as backstop and a `woke_before_backstop` check.
+
+**Decided, `cycle.py --vol-down-at-s S` runs `bughopper.py vol-down-pulse`
+S seconds after each trial's start command, from the host.** The run sleeps
+until then after the start command returns, runs the tool beside it with
+`--serial` from `--bughopper-serial` or `BUGHOPPER_SERIAL` and `--ms` from
+`--vol-down-ms` (default 200, the length measured; bounded 50 to 500 as the
+tool bounds it), and only then waits for the verdict as before. The pulse
+comes before the wait rather than inside its polls, so that both control
+paths share one rule and neither loop is changed; the cost is that over adb
+the board's leaving is first looked for after the pulse, and `time_to_drop_s`
+is at least S. Rejected: *a pulse from `trial.py`*, which runs on the board and
+cannot reach the adapter on the host; *a second process beside the run*, which
+would put the pulse's timing and its failure out of the run's record.
+
+**Decided, the RTC alarm stays the backstop, and three checks are the
+script's own.** `trial.py`'s verdict is the trial's, and is not changed: no
+option is passed to it, since its `woke_before_backstop` needs `--arm-ms`. To
+a trial whose verdict passed, the run adds `vol_down_pulsed` (the tool exited
+0 and its result says `ok`; one without the other is not believed),
+`vol_down_on_time` (it was started and it returned before the backstop) and
+`woke_before_backstop` (the verdict's suspended time is no more than
+`--alarm-s` less `--vol-down-margin-s`, default 5, as `trial.py`'s margin). A
+failure of any is `wake_fail`, phase `wake`, which stops the run like any
+failure; the record has been copied first, because the board, if the pulse
+did not wake it, wakes at its alarm. A trial whose verdict failed is
+`verdict_fail` as before, with the pulse still in its line. The parser refuses
+a pulse that, with LATE_S added, would not fall before the backstop, as
+`trial.py` refuses an arm that cannot be told from it.
+
+**Decided, a late pulse is not sent.** One that cannot be started within
+LATE_S (1 s, a candidate) of its time, because the start command returned
+late, is not sent: it could not be told from the backstop, and it would press
+a key on a board in a state nobody knows. The line says how late it was and
+that it was not sent, and the trial fails `vol_down_on_time` and
+`vol_down_pulsed`. A tool that does not return in PULSE_CAP_S (15 s, above
+its worst case of about eight 1 s transfers and the pulse) is killed and
+reported with the line's state unknown, because a kill does not run its
+release; it has no return time, and fails `vol_down_on_time` as well.
+
+**Decided, the adapter is asked before the first trial.** `bughopper.py
+status` must exit 0 with `ok`, all four outputs in I/O mode and none held, or
+the run is refused `bughopper-unavailable` before any trial starts, so that a
+missing adapter or a held forced boot costs nothing on the board.
+
+**Not decided, and kept open: whether a host-timed pulse counts toward
+AC-003.** That is the operator's question in SPEC.md (the BugHopper as lab
+equipment): REQ-010 has the wake pulse from the recorder or the
+microcontroller, and AC-003 needs a valid energy window, with the pulse timed
+by the recorder, not by the host. This change makes the trial possible to run
+and to record; it does not answer the question. The summary's `wake` names
+the source, `host_timed_vol_down`, carries `ac_003_claimed`, always false,
+and a sentence saying the question is open. Nothing in a verdict or a summary
+says AC-003, AC-004 or AC-006 is met.
+
+**Candidates, none measured.** That the time from the start command to the
+suspend is short enough that a pulse at S lands in the suspend (22 to 23 s
+did on 2026-11-18, with a 60 s alarm); LATE_S; PULSE_CAP_S; that
+`bughopper.py`'s exit status and `ok` agree, which its contract says and its
+tests show against a fake adapter.
+
+**Evidence and its limit.** Tests against the fake command runner and fake
+clock on both control paths, with a stand-in for `bughopper.py`'s results, and
+single mutations (`docs/VALIDATION.md`). **Nothing here has run on the board or
+the BugHopper**: the operator runs it on the bench (#83 stays open for it).

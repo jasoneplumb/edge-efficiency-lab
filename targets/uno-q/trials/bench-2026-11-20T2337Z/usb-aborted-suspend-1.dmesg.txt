@@ -1,0 +1,15 @@
+[    3.061915] input: gpio-keys as /devices/platform/gpio-keys/input/input0
+[    3.074040] PM: genpd: Not disabling unused power domains
+[   56.723300] PM: suspend entry (s2idle)
+[   56.843525] Freezing user space processes
+[   56.850255] Freezing user space processes completed (elapsed 0.002 seconds)
+[   56.860580] Freezing remaining freezable tasks
+[   56.866565] Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+[   56.874031] printk: Suspending console(s) (use no_console_suspend to debug)
+[   57.110988] dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+[   57.747483] Restarting tasks: Starting
+[   57.758393] Restarting tasks: Done
+[   57.788847] PM: suspend exit
+/sys/power/suspend_stats/success:1
+/sys/power/suspend_stats/fail:0
+/sys/power/suspend_stats/last_failed_errno:0

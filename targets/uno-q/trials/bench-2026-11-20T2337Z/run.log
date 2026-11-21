@@ -1,0 +1,12 @@
+2026-11-20T23:41:33Z start batchA-mcuwake-x10
+2026-11-20T23:52:53Z end batchA-mcuwake-x10 exit=0 {"pass":true,"stopped":"completed","cycles_passed":10,"cycles_attempted":10}
+2026-11-20T23:52:53Z idle wait 1800 s, no commands to the board
+2026-11-21T00:22:53Z start batchB-mcuwake-x10
+2026-11-21T00:34:16Z end batchB-mcuwake-x10 exit=0 {"pass":true,"stopped":"completed","cycles_passed":10,"cycles_attempted":10}
+2026-11-21T00:34:16Z start control-uart-enabled-unarmed-120
+2026-11-21T00:36:52Z end control-uart-enabled-unarmed-120 exit=0 {"pass":true,"stopped":"completed","cycles_passed":1,"cycles_attempted":1}
+2026-11-21T00:36:52Z start voldown-hosttimed-x3
+2026-11-21T01:11:37Z end voldown-hosttimed-x3 exit=0 {"pass":true,"stopped":"completed","cycles_passed":3,"cycles_attempted":3}
+2026-11-21T01:11:37Z start hour-default-tolerance
+2026-11-21T02:12:17Z end hour-default-tolerance exit=0 {"pass":true,"stopped":"completed","cycles_passed":1,"cycles_attempted":1}
+2026-11-21T02:12:17Z all done

@@ -1,0 +1,141 @@
+{
+  "type": "summary",
+  "serial": "2707241677",
+  "mode": "s2idle",
+  "out": "$R/batchA-mcuwake-x10",
+  "control": "ssh",
+  "host": "10.0.0.211",
+  "reboot_between_trials": false,
+  "trial_options": [
+    "--probe",
+    "rpc",
+    "--arm-ms",
+    "20000",
+    "--uart-wakeup",
+    "enabled"
+  ],
+  "wake": null,
+  "same_boot": true,
+  "boot_ids": [
+    "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf"
+  ],
+  "cycles_requested": 10,
+  "cycles_attempted": 10,
+  "cycles_passed": 10,
+  "pass": true,
+  "stopped": "completed",
+  "timed_out": false,
+  "first_failure": null,
+  "trials": [
+    {
+      "cycle": 1,
+      "name": "2026-11-20T234137Z-s2idle-rtc60-cycle001",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.461898168,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 55.624,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    },
+    {
+      "cycle": 2,
+      "name": "2026-11-20T234244Z-s2idle-rtc60-cycle002",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.470833327,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 55.871,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    },
+    {
+      "cycle": 3,
+      "name": "2026-11-20T234351Z-s2idle-rtc60-cycle003",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.465043742,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 56.476,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    },
+    {
+      "cycle": 4,
+      "name": "2026-11-20T234459Z-s2idle-rtc60-cycle004",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.447557233,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 58.534,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    },
+    {
+      "cycle": 5,
+      "name": "2026-11-20T234609Z-s2idle-rtc60-cycle005",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.432649785,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 57.179,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    },
+    {
+      "cycle": 6,
+      "name": "2026-11-20T234718Z-s2idle-rtc60-cycle006",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.45702317,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 57.22,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    },
+    {
+      "cycle": 7,
+      "name": "2026-11-20T234825Z-s2idle-rtc60-cycle007",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.44355989,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 58.719,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    },
+    {
+      "cycle": 8,
+      "name": "2026-11-20T234935Z-s2idle-rtc60-cycle008",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.413601086,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 60.397,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    },
+    {
+      "cycle": 9,
+      "name": "2026-11-20T235046Z-s2idle-rtc60-cycle009",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.430553013,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 57.733,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    },
+    {
+      "cycle": 10,
+      "name": "2026-11-20T235156Z-s2idle-rtc60-cycle010",
+      "outcome": "pass",
+      "estimated_suspended_s": 19.447923325,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 56.877,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    }
+  ]
+}

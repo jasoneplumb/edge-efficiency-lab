@@ -1,0 +1,30 @@
+Lines of `pmset -g log` on the bench host (a Mac, macOS), read on 2026-11-21 after the session: every Wake, DarkWake and
+Sleep line from 2026-11-20 15:30 to 18:20 local time (-0800, so 23:30 to 02:20 UTC), unedited. The number at the end
+of each line is how long that state lasted, in seconds. Nothing else from the log is copied.
+
+2026-11-20 15:32:32 -0800 Wake                	Wake from Deep Idle [CDNVA] : due to EC.Bluetooth/HID Activity Using BATT (Charge:87%) 3860 secs 
+2026-11-20 16:36:52 -0800 Sleep               	Entering Sleep state due to 'Idle Sleep':TCPKeepAlive=active Using Batt (Charge:68%) 904 secs  
+2026-11-20 16:51:56 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ARPT/Maintenance Using BATT (Charge:68%) 45 secs   
+2026-11-20 16:52:41 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:67%) 906 secs  
+2026-11-20 17:07:47 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ARPT/Maintenance Using BATT (Charge:67%) 45 secs   
+2026-11-20 17:08:32 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:66%) 107 secs  
+2026-11-20 17:10:19 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.RTC/Maintenance Using BATT (Charge:66%) 45 secs   
+2026-11-20 17:11:04 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:66%) 7 secs    
+2026-11-20 17:11:11 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ARPT/Maintenance Using BATT (Charge:66%) 45 secs   
+2026-11-20 17:11:56 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:65%) 268 secs  
+2026-11-20 17:16:24 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ARPT/Maintenance Using BATT (Charge:65%) 45 secs   
+2026-11-20 17:17:09 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:65%) 905 secs  
+2026-11-20 17:32:14 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ARPT/Maintenance Using BATT (Charge:65%) 45 secs   
+2026-11-20 17:32:59 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:64%) 354 secs  
+2026-11-20 17:38:53 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ARPT/Maintenance Using BATT (Charge:64%) 45 secs   
+2026-11-20 17:39:38 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:64%) 165 secs  
+2026-11-20 17:42:23 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.RTC/Maintenance Using BATT (Charge:64%) 45 secs   
+2026-11-20 17:43:08 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:63%) 64 secs   
+2026-11-20 17:44:12 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ARPT/Maintenance Using BATT (Charge:63%) 45 secs   
+2026-11-20 17:44:57 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:63%) 273 secs  
+2026-11-20 17:49:30 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ARPT/Maintenance Using BATT (Charge:63%) 45 secs   
+2026-11-20 17:50:15 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:63%) 297 secs  
+2026-11-20 17:55:12 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ARPT/Maintenance Using BATT (Charge:63%) 45 secs   
+2026-11-20 17:55:57 -0800 Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:62%) 964 secs  
+2026-11-20 18:12:01 -0800 DarkWake            	DarkWake from Deep Idle [CDN] : due to EC.ACDetach/Maintenance Using BATT (Charge:62%) 1 secs    
+2026-11-20 18:12:02 -0800 Wake                	DarkWake to FullWake from Deep Idle [CDNVA] : due to Notification Using AC (Charge:61%)           

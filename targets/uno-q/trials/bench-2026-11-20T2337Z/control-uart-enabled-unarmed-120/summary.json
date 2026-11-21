@@ -1,0 +1,41 @@
+{
+  "type": "summary",
+  "serial": "2707241677",
+  "mode": "s2idle",
+  "out": "$R/control-uart-enabled-unarmed-120",
+  "control": "ssh",
+  "host": "10.0.0.211",
+  "reboot_between_trials": false,
+  "trial_options": [
+    "--probe",
+    "rpc",
+    "--uart-wakeup",
+    "enabled",
+    "--expect-no-wake"
+  ],
+  "wake": null,
+  "same_boot": true,
+  "boot_ids": [
+    "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf"
+  ],
+  "cycles_requested": 1,
+  "cycles_attempted": 1,
+  "cycles_passed": 1,
+  "pass": true,
+  "stopped": "completed",
+  "timed_out": false,
+  "first_failure": null,
+  "trials": [
+    {
+      "cycle": 1,
+      "name": "2026-11-21T003417Z-s2idle-rtc120-cycle001",
+      "outcome": "pass",
+      "estimated_suspended_s": 119.661997142,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 153.854,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": null
+    }
+  ]
+}

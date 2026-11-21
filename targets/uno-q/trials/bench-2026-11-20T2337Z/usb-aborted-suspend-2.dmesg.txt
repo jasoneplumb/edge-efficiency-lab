@@ -1,0 +1,15 @@
+[    0.000000] psci: [Firmware Bug]: failed to set PC mode: -3
+[    3.084657] PM: genpd: Not disabling unused power domains
+[   10.903008] Bluetooth: hci0: Frame reassembly failed (-84)
+[   47.566982] PM: suspend entry (s2idle)
+[   47.645383] Freezing user space processes
+[   47.652280] Freezing user space processes completed (elapsed 0.002 seconds)
+[   47.662606] Freezing remaining freezable tasks
+[   47.668218] Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+[   47.910898] dwc3-qcom-legacy 4ef8800.usb: port-1 HS-PHY not in L2
+[   48.551489] Restarting tasks: Starting
+[   48.561562] Restarting tasks: Done
+[   48.578702] PM: suspend exit
+/sys/power/suspend_stats/success:1
+/sys/power/suspend_stats/fail:0
+/sys/power/suspend_stats/last_failed_errno:0

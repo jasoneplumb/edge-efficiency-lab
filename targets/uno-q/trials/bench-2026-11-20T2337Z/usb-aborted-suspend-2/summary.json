@@ -1,0 +1,48 @@
+{
+  "type": "summary",
+  "serial": "2707241677",
+  "mode": "s2idle",
+  "out": "$R/usb-aborted-suspend-2",
+  "control": "ssh",
+  "host": "10.0.0.211",
+  "reboot_between_trials": false,
+  "trial_options": [],
+  "wake": {
+    "source": "host_timed_vol_down",
+    "at_s": 0.6,
+    "ms": 500,
+    "adapter_serial": "DP040T7C",
+    "backstop_s": 25.0,
+    "late_limit_s": 1.0,
+    "ac_003_claimed": false,
+    "ac_003": "whether a trial woken by a pulse the host timed counts toward AC-003 is an open decision in SPEC.md; this run claims nothing toward it"
+  },
+  "same_boot": true,
+  "boot_ids": [
+    "ea9322dc-4ec6-49d4-8c93-58365926fed0"
+  ],
+  "cycles_requested": 1,
+  "cycles_attempted": 1,
+  "cycles_passed": 1,
+  "pass": true,
+  "stopped": "completed",
+  "timed_out": false,
+  "first_failure": null,
+  "trials": [
+    {
+      "cycle": 1,
+      "name": "2026-11-21T021618Z-s2idle-rtc30-cycle001",
+      "outcome": "pass",
+      "estimated_suspended_s": 0.167322292,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 12.887,
+      "boot_id": "ea9322dc-4ec6-49d4-8c93-58365926fed0",
+      "wake_checks": {
+        "vol_down_pulsed": true,
+        "vol_down_on_time": true,
+        "woke_before_backstop": true
+      }
+    }
+  ]
+}

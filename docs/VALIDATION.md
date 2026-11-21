@@ -1065,3 +1065,84 @@ None of these has been run. Each needs a kernel the board does not have, or the 
 - **Decided by the operator, not shown by a trial**: a VOL_DOWN pulse timed by the host counts toward AC-003 (D52), which answers the "Not decided" line of the `cycle.py` entry above; and the Bridge router's UART is a supported wake path (D53), which answers the line of the #55 and #57 tools entry that says it stays open. D49 is approved as written (D51). The entries above are left as they were written.
 - **Changed with it**: `host/cycle.py`'s summary sentence `ac_003` now says such a wake counts toward AC-003 and that the run, having no energy window, does not meet it; `ac_003_claimed` is still false. `test_cycle_voldown.py` asserts the new sentence, and with the old sentence put back it fails. `python3 -m unittest discover -s targets/uno-q/tests`: **PASS**, 702 tests, on Python 3.15.2; `npx markdownlint-cli2` and `make -C tools test`: **PASS**. No type-checker and no Python linter is configured.
 - **Still NOT PERFORMED**: everything the entries above list as not performed. No trial has met AC-003 or AC-004, since none has had an energy window; `cycle.py`'s pulse has not met the BugHopper or the board; which notification on the router's UART wakes Linux is not known.
+
+## A bench session: #72's board-only trials, #81 on the board, three host-timed VOL_DOWN wakes (issues #97, #72, #81, #83, #95, #27)
+
+2026-11-20 23:37 to 2026-11-21 02:17 UTC by the bench host's clock. Unit `2707241677` on image `20251127-441`, USB power, no power sensor, no Pico 2, nothing on the headers but a BugHopper (`DP040T7C`) on JCTL. `firmware/uno_q_wake_bridge` built Wait for Linux, with no upload during the session. The board's copies of `target/*.py` were equal by SHA-256 to mainline's (read from a terminal; no record holds it). `host/cycle.py` ran over SSH from the bench host with `pyusb` 1.3.1 and `pyserial` 3.5 in a virtual environment and Homebrew's `libusb`; that `cycle.py` predates PR #96. Record: `targets/uno-q/trials/bench-2026-11-20T2337Z/`, whose `README.txt` lists each step. **Nothing here is a power figure.** The bench host slept through the later runs (below): the board's records are not affected by that, and the host's own times in two runs are.
+
+### The BugHopper before any bit mode (#95)
+
+- `bughopper.py status`, the first action since the adapter enumerated, read the pin byte as `255` (`0xFF`) and reported all four outputs held, with `ok` true (`status-0-before-bitmode.json`). A `release` read `255` before and `240` (`0xF0`) after, and a second `status` read `240` with nothing held (`release-1.json`, `status-2-after-release.json`).
+- The board was running throughout: with CBUS2 driven it would have been off. It did not restart: the first trial's record, three minutes later, shows uptime 14938.81 s on boot `6a43e277-...`.
+- This answers one candidate the PR #84 entry lists as not performed: before any bit mode has been set, the byte reads `0xFF`. **Reading, not shown**: the high nibble is the pins as inputs and the low nibble their pulled-up level, not levels driven. `status` and the forced-boot check misreport such a byte; filed as #95.
+
+### `concmd.py` against the board's account (#83)
+
+- `concmd.py` was asked to run `uname -a` and refused `password-in-argument` for `--user` before opening any port (`concmd-uname.stdout.json`): the account's password, set under #15, equals the user name, which D49 refuses. **The tool has still not run against the console.** It needs the operator: another password for the account (#15), or a decision.
+- The same equality shows in `cycle.py`'s redaction. It replaces the password wherever it appears, so the journal quoted under #81 below reads `/home/[redacted]/` for `/home/arduino/`. Nothing else is lost by it here.
+
+### The arm with Linux awake (#72 item 2a)
+
+- `eel_arm 20000` with no suspend (`arm-without-suspend.ndjson`). Before it, `eel_state` gave 0 wake pulses started and arm state 0, with `suspend_stats` success 0 and fail 0. The arm answered 1 (armed). 26.51 s later by the board's monotonic clock, wake pulses started had gone from 0 to 1, the arm state was 0 again, and success and fail were still 0 and 0. The sketch's clock advanced 26 456 ms and its loop count 12 025 between the two reads.
+- So the arm fires and returns to idle with Linux awake, and the pulse moves no suspend counter. What the router or Linux did with the notifications is not shown: there was no suspend for them to end.
+
+### A trial whose unit ends with no verdict, on the board (#81)
+
+- `cycle.py --control ssh` with `--trial-py` naming `no-such-trial.py`, a file not on the board (`cycle-81-provoked/`): the trial ended `unit_ended` at `wait_verdict`. Its `detail` is the end of the unit's journal: `/usr/bin/python3: can't open file ... No such file or directory`, then systemd's `Main process exited, code=exited, status=2/INVALIDARGUMENT` and `Failed with result 'exit-code'`. (`exit status 0` before them is `journalctl`'s own.) No further trial started and `device_returned` is true.
+- Its summary was written at 23:41:10, 6 s after the time in the trial's name and 10 s after the command's `stderr` file was created (`host-file-times.txt`). The limit was 300 s, which the run waited in full before PR #91.
+- This answers four of the PR #91 entry's candidates over SSH: `systemd-run --unit` takes the name, which is the unit's in the journal; `systemctl is-active` run as `arduino` answers `inactive` for an ended, collected transient unit; `test ! -e REC || cat REC` behaves as on the bench host for a trial with no directory; and `sudo journalctl --unit` shows the unit's output after the unit is collected.
+- The other 26 trials of the session also started with `systemd-run --unit` (each line of `cycles.ndjson` names its unit) and passed. None ended `unit_ended`, which fits `is-active` answering something else while a trial runs; the answers were not recorded.
+- **Not shown**: any of it over adb, and how much later a drop is seen over adb with one more command per poll.
+
+### Twenty STM32 wakes, in two batches 30 minutes apart (#72 item 3)
+
+- `cycle.py`, 10 trials, `--alarm-s 60` and `-- --probe rpc --arm-ms 20000 --uart-wakeup enabled`, as on 2026-11-17 (`batchA-mcuwake-x10/`). Then 1800 s with no command to the board (`run.log`): 1807.96 s by the board's uptime from the first batch's last verdict to the second batch's first start. Then the same 10 again (`batchB-mcuwake-x10/`). **20 of 20 passed**, all on boot `6a43e277-...`, each woken by the arm before the backstop, each with `ttyHS1` found `disabled` and left `disabled`.
+- Suspended: 19.414 to 19.471 s in the first batch and 19.430 to 19.548 s in the second. The first trial of each was 19.462 s. From the arm to `suspend_returned`, by the board's uptime, was 20.72 to 20.76 s in all 20. The STM32's wake count rose by one in each.
+- The clock checks: differences of −100.7 to −28.2 ms over 50.96 to 51.08 s of Linux time, against a tolerance of 601.9 to 602.2 ms.
+- **No first trial was short.** On 2026-11-17 each run's first trial suspended 16.41 and 16.40 s, and the other ten 19.34 to 19.41 s (`cycle-2026-11-17T055519Z-ssh-mcuwake-x10/`, `cycle-2026-11-17T182712Z-ssh-serial-x2/`). **The idle hypothesis of #72 is not supported on this boot. What made those first trials short is not established.** Two things differ from then: the image (`442` then, `441` now) and the board's network (it was reached at `192.168.1.212` then and at `10.0.0.211` now).
+- **Not done**: the kernel's `PM: suspend entry` times for these trials. No `dmesg` was read for them.
+
+### The UART wakeup enabled, nothing armed (#72 item 2b)
+
+- One trial, `--alarm-s 120`, `-- --probe rpc --uart-wakeup enabled --expect-no-wake` (`control-uart-enabled-unarmed-120/`): **pass**. It suspended 119.662 s, past the 115 s limit (`slept_to_backstop`). The STM32's wake count stayed at 21. `ttyHS1` was set `enabled` and put back.
+- So the router's UART with its wakeup enabled did not wake Linux by itself in 120 s, once.
+
+### Three host-timed VOL_DOWN wakes (#83)
+
+- `cycle.py --vol-down-at-s 20` with 200 ms pulses, `--alarm-s 60` (backstop 55 s), three trials (`voldown-hosttimed-x3/`): **3 of 3 passed**, each with `vol_down_pulsed`, `vol_down_on_time` and `woke_before_backstop` true.
+- Suspended 16.637, 16.090 and 16.617 s. Each pulse was sent 20.008, 20.005 and 20.008 s after its start command by the host's clock, and asserted for 209.0, 209.9 and 211.9 ms. `bughopper.py` returned 22.888, 22.204 and 22.145 s after the start command, so each run of the tool took about 2 to 3 s around its pulse.
+- This is the first run of PR #93's code on the board. It answers two of that entry's candidates: a pulse at 20 s lands inside the suspend over SSH, and `bughopper.py`'s exit status and `ok` agree, 3 of 3. Over adb it has not run; the 1 s lateness and the 15 s limit were not reached.
+- **AC-003**: since PR #96 (D52) such a wake counts toward AC-003, but AC-003 needs an energy window, and there is none. **AC-003 is not met.**
+- **A discrepancy, left as recorded**: the summary's `ac_003` sentence is the one written before PR #96 ("an open decision in SPEC.md; this run claims nothing toward it"). Mainline's `cycle.py` now says such a wake counts toward AC-003 (D52), and that the run does not meet it and claims nothing toward it. `ac_003_claimed` is false in both. Records are not edited.
+- **The host slept between these trials** (below). Each start command and its pulse 20 s later fell inside one of the host's 45 s DarkWakes. By the board's uptime the trials started 966.2 s and 151.2 s apart. Their `time_to_verdict_s` (55.5, 39.8 and 60.2 s) counts only the time the host was awake.
+
+### An hour with the default clock tolerance (#72 item 1)
+
+- One trial, `--alarm-s 3600`, `-- --probe rpc`, no tolerance option (`hour-default-tolerance/`): **pass**, suspended 3599.994 s.
+- The clock check: the STM32's clock read 3555.7 ms less than Linux's over 3631.43 s, a rate of −979.1 ppm, against a tolerance of 7762.9 ms (500 ms plus 2000 ppm). That is the case #66 was written for. #72 expected a difference near 3.5 s against a tolerance near 7.7 s.
+- **One trial.** The rate is near the 975 to 996 ppm of the 2026-11-17 suspends (#66, above); which clock is off is still not established.
+
+### A short suspend and the USB port (#72 item 6, #27)
+
+- The board was rebooted before each of two trials, so that USB read `configured` at their start. Each trial was `--alarm-s 30` with a host-timed 500 ms VOL_DOWN pulse, asked for at 1.0 s and at 0.6 s after the start command. The aim was a pulse that lands before the suspend completes (`usb-aborted-suspend-1/`, `-2/`, each with its `.dmesg.txt`).
+- **Neither suspend was aborted. Both completed**: `success` 0 to 1 and `fail` 0, with `PM: suspend entry (s2idle)`, `port-1 HS-PHY not in L2` (the device suspend) and `PM: suspend exit` logged.
+  - In the first, those lines are at 56.723, 57.111 and 57.789 s, and the trial's estimate of the time suspended is 0.307 s.
+  - In the second, they are at 47.567, 47.911 and 48.579 s, suspended 0.167 s.
+- The pulses were sent 1.295 and 1.066 s after the start command and asserted 504.2 and 502.2 ms. On the board, the device-suspend line came 0.60 and 0.55 s after the trial's start record. So the host, by this route, cannot send a pulse before the device suspend. The resume came long before the 30 s alarm, which fits the pulse ending the suspend once it had been entered. The host's clock and the board's are not tied, so where the pulse fell is not shown.
+- **The port was lost both times**: `configured` at the start, `not attached` when the suspend returned and at 5 and 10 s after. With the first STM32 trial of the session, which also started `configured`, the count in the PR #90 entry becomes **17 of 17** `trial.py` records with both readings. **Even a suspend of 0.17 s loses the port.** Before the first of the two reboots, the session's other trials had all read `not attached` from their second on.
+- **Not shown**: an aborted attempt, so "any attempt" against "any completed suspend" is still open. `/sys/power/pm_test`, which would stop a suspend at a chosen step, does not exist on this kernel (read by hand; no record). The role-switch state #72 asked for was not recorded.
+
+### The bench host's sleep (#100)
+
+- The bench host, a Mac on battery, entered idle sleep at 00:36:52 UTC, as the VOL_DOWN run began (`host-sleep.txt`, from `pmset -g log`). Until 02:12:01 it was awake only in DarkWakes of 45 s, between sleeps of 7 to 964 s, and it woke fully at 02:12:02 on mains. The runs up to and including the UART control had ended by then (`run.log`).
+- **`cycle.py` ran only while the host was awake, and its own clock did not count the sleep.** The hour trial lasted 3631.46 s by the board's uptime, and 3636 s by the host's wall clock (`run.log`, 01:11:41 to 02:12:17). Its summary's `time_to_verdict_s` is 390.0 s. That is of the order of the host's awake time inside the run: about 350 s of DarkWake by `pmset`.
+  - `hour-children-sampler.log`, meant to print every 20 s, has gaps of up to 16 min 23 s (01:55:38 to 02:12:01).
+  - In the VOL_DOWN run, trial 1's verdict was written on the board 48.1 s after its start, after the host had gone back to sleep at 00:52:41. The host wrote its directory at 01:07:53, 6 s after its next DarkWake (`host-file-times.txt`).
+- **Reading, not shown**: `cycle.py` times everything by `time.monotonic()`. On macOS it is believed to stop while the host sleeps (`mach_absolute_time()`; a candidate). Then a time limit, a settling time and a host-timed pulse's lateness check would all miss a sleep between their two ends. Filed as #100, with a sleep assertion or a jump check as the fix proposed. **Until then, run bench sessions from a Mac under `caffeinate -i`** (or `caffeinate -i -w` with `cycle.py`'s process ID).
+- Board-side figures (suspended times, clock checks, counters, USB states) come from the board's records and are not affected.
+
+### Not done, and the board afterwards
+
+- **#72 items 4 and 5** need code first: a sketch variant that sends fewer notifications (#98) and an awake interval in `trial.py` (#99). Item 3's `dmesg` reading and an aborted suspend for item 6 are still open.
+- **#83**: `concmd.py` on the console waits on the operator (above). `cycle.py`'s pulse has run over SSH only.
+- **After the session** (read from a terminal; no record): the board was rebooted and left on USB, with the controller `configured`, filesystems read-write and `ttyHS1`'s wakeup `disabled`. The Bridge sketch answered `eel_state` 53 s after the boot with no upload, as #78 expects.

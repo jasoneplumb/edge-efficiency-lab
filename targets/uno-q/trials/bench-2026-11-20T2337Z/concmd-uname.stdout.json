@@ -1,0 +1,1 @@
+{"error": "password-in-argument", "argument": "--user", "detail": "it would be typed where it is echoed, and it is in the process list already"}

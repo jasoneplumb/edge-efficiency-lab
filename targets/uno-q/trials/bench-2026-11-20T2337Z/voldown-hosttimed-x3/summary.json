@@ -1,0 +1,78 @@
+{
+  "type": "summary",
+  "serial": "2707241677",
+  "mode": "s2idle",
+  "out": "$R/voldown-hosttimed-x3",
+  "control": "ssh",
+  "host": "10.0.0.211",
+  "reboot_between_trials": false,
+  "trial_options": [],
+  "wake": {
+    "source": "host_timed_vol_down",
+    "at_s": 20.0,
+    "ms": 200,
+    "adapter_serial": "DP040T7C",
+    "backstop_s": 55.0,
+    "late_limit_s": 1.0,
+    "ac_003_claimed": false,
+    "ac_003": "whether a trial woken by a pulse the host timed counts toward AC-003 is an open decision in SPEC.md; this run claims nothing toward it"
+  },
+  "same_boot": true,
+  "boot_ids": [
+    "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf"
+  ],
+  "cycles_requested": 3,
+  "cycles_attempted": 3,
+  "cycles_passed": 3,
+  "pass": true,
+  "stopped": "completed",
+  "timed_out": false,
+  "first_failure": null,
+  "trials": [
+    {
+      "cycle": 1,
+      "name": "2026-11-21T005156Z-s2idle-rtc60-cycle001",
+      "outcome": "pass",
+      "estimated_suspended_s": 16.637198222,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 55.545,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": {
+        "vol_down_pulsed": true,
+        "vol_down_on_time": true,
+        "woke_before_backstop": true
+      }
+    },
+    {
+      "cycle": 2,
+      "name": "2026-11-21T010803Z-s2idle-rtc60-cycle002",
+      "outcome": "pass",
+      "estimated_suspended_s": 16.08954265,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 39.775,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": {
+        "vol_down_pulsed": true,
+        "vol_down_on_time": true,
+        "woke_before_backstop": true
+      }
+    },
+    {
+      "cycle": 3,
+      "name": "2026-11-21T011034Z-s2idle-rtc60-cycle003",
+      "outcome": "pass",
+      "estimated_suspended_s": 16.617359888,
+      "time_to_drop_s": null,
+      "time_to_return_s": null,
+      "time_to_verdict_s": 60.165,
+      "boot_id": "6a43e277-3d4c-423b-8f0c-f7bd87d5eddf",
+      "wake_checks": {
+        "vol_down_pulsed": true,
+        "vol_down_on_time": true,
+        "woke_before_backstop": true
+      }
+    }
+  ]
+}

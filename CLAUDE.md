@@ -27,7 +27,13 @@ reboot and a power cycle both reset the STM32, and the Bridge sketch is now buil
 after a reboot is needed (#78). On 2026-11-20 the operator decided that
 a VOL_DOWN pulse timed by the host counts toward AC-003, whose energy window
 is still required, and that the Bridge router's UART is a supported wake path
-(D52, D53). The records are in `targets/uno-q/trials/` and the
+(D52, D53). On 2026-11-20/21, through `host/cycle.py` over SSH, a pulse
+it timed woke Linux 3 times of 3, with no energy window, so AC-003 is not
+met (#83); 20 STM32 wakes in two batches showed no short first trial (#72);
+an hour passed the default clock tolerance; a trial whose unit ended with no
+verdict was reported at once (#81); even a 0.17 s suspend lost the USB port
+(#27); and the bench host's sleep went unseen by `cycle.py`'s clock (#100),
+so bench runs from a Mac go under `caffeinate -i`. The records are in `targets/uno-q/trials/` and the
 account in `docs/VALIDATION.md`. Never write a power, timing or wake figure into this repository without the
 trace that produced it, and label datasheet, upstream and default values as
 candidates.

@@ -69,6 +69,24 @@ acceptance criterion: such a wake counts toward AC-003 (D52), but AC-003 also
 needs a valid energy window, which this script does not measure, so
 `ac_003_claimed` is always false.
 
+The bench host's sleep (issue #100): every time this script keeps is by
+time.monotonic(), which on macOS is mach_absolute_time() and, by Apple's
+documentation, does not advance while the host sleeps (upstream, not measured
+here); on Linux it is CLOCK_MONOTONIC, which does not count a suspend either.
+Two things are done about it. On macOS the run holds an idle-sleep assertion,
+`caffeinate -i -w PID` on this process, from its first trial to its summary,
+and the summary's `sleep_assertion` says whether it was held and, when not,
+why; one not held is a warning there, not a refusal. And on either system,
+time.monotonic() is compared with the wall clock, which counts sleep, after
+the start command, before a host-timed pulse, at every poll, after the copy
+and after the settling time. When they part by more than HOST_SLEPT_S since
+the trial or the settling time began, the host slept (or its wall clock was
+set) and every host-side time of it is void: the trial ends `host_slept` at
+once, with the seconds parted in `host_slept_s`, and the run stops, as at any
+other failure. A pulse whose time is reached after such a sleep is not sent.
+The trial's record is left on the board, not copied. A `caffeinate -i`
+assertion does not hold off a sleep the operator asks for or a closed lid.
+
 What it does not do: recover a board that does not come back. It has no power
 switch to actuate. Such a run ends `timed_out` with `device_returned` false and
 the board is left as it is, so this is a tool for an operator who is present,
@@ -90,6 +108,7 @@ import json
 import math
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -115,6 +134,7 @@ VOL_DOWN_DEFAULT_MS = 200
 LATE_S = 1.0         # a pulse not started within this of its time is not sent: a candidate, as is the margin
 PULSE_CAP_S = 15     # for one bughopper.py run: its worst case is about 8 transfers of 1 s and the pulse itself
 WAKE_SOURCE = 'host_timed_vol_down'
+HOST_SLEPT_S = 5.0   # wall clock less monotonic, since a trial or a settling time began, that is a sleep: a candidate
 AC_003 = ('a wake by a VOL_DOWN pulse the host timed counts toward AC-003 (D52), which also needs a valid energy window; '
           'this run measures no energy, so it does not meet AC-003 and claims nothing toward it')
 
@@ -143,8 +163,41 @@ class Host:
             return Result(None, stderr='%s: %s' % (type(e).__name__, e))
         return Result(p.returncode, p.stdout, p.stderr.decode(errors='replace') if binary else p.stderr)
 
+    awake = None  # the caffeinate process holding the sleep assertion, while it is held
+
     def now(self):
         return time.monotonic()
+
+    def wall(self):
+        """A clock that counts the host's sleep, which now() does not (#100); only its differences are used."""
+        return time.time()
+
+    def hold_awake(self):
+        """Take an idle-sleep assertion for this process, on macOS. What was done, for the summary."""
+        if sys.platform != 'darwin':
+            return {'held': False, 'by': None, 'detail': 'not macOS: no sleep assertion is taken'}
+        tool = shutil.which('caffeinate')
+        if not tool:
+            return {'held': False, 'by': None, 'detail': 'caffeinate is not on PATH'}
+        argv = [tool, '-i', '-w', str(os.getpid())]  # -w: it ends with this process, however this process ends
+        try:
+            self.awake = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL)
+        except OSError as e:
+            return {'held': False, 'by': None, 'detail': '%s: %s' % (type(e).__name__, e)}
+        if self.awake.poll() is not None:
+            status, self.awake = self.awake.returncode, None
+            return {'held': False, 'by': ' '.join(argv), 'detail': 'caffeinate exited at once, status %s' % status}
+        return {'held': True, 'by': ' '.join(argv), 'detail': None}
+
+    def release_awake(self):
+        if self.awake is not None:
+            self.awake.terminate()
+            try:
+                self.awake.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.awake.kill()
+            self.awake = None
 
     def sleep(self, seconds):
         time.sleep(seconds)
@@ -166,6 +219,38 @@ class Refusal(Exception):
     def __init__(self, error, **why):
         super().__init__(error)
         self.why = {'error': error, **why}
+
+
+class HostSlept(Exception):
+    """The host's monotonic clock and its wall clock parted by more than HOST_SLEPT_S: it slept, or was set (#100)."""
+
+    def __init__(self, phase, parted_s):
+        super().__init__(phase)
+        self.phase, self.parted_s = phase, round(parted_s, 3)
+
+    def detail(self, since):
+        return ('the wall clock moved %.3f s more than time.monotonic() since the %s began, more than %g s: the host '
+                'slept or its wall clock was set, and every host-side time of it is void'
+                % (self.parted_s, since, HOST_SLEPT_S))
+
+
+class Watch:
+    """time.monotonic() held against the wall clock, from a reset: whether the host slept in between (#100)."""
+
+    def __init__(self, host):
+        self.host = host
+        self.reset()
+
+    def reset(self):
+        self.mono, self.wall = self.host.now(), self.host.wall()
+
+    def parted(self):
+        return (self.host.wall() - self.wall) - (self.host.now() - self.mono)
+
+    def check(self, phase):
+        parted = self.parted()
+        if abs(parted) > HOST_SLEPT_S:
+            raise HostSlept(phase, parted)
 
 
 def said(result, secret=None, last=False):
@@ -209,13 +294,22 @@ def adapter_ready(host, a):
         raise Refusal('bughopper-unavailable', serial=a.bughopper_serial, detail=detail[:CHARS_KEPT])
 
 
-def pulse(host, a, started):
-    """The host-timed VOL_DOWN pulse of one trial: sleep until its time, then run bughopper.py. Returns its record."""
+def pulse(host, a, started, watch):
+    """The host-timed VOL_DOWN pulse of one trial: sleep until its time, then run bughopper.py. Returns its record.
+
+    Lateness is by time.monotonic(), which does not count the host's sleep; a pulse whose time is reached after a
+    sleep is not sent however late it seems (#100), and the trial then ends `host_slept`.
+    """
     due = started + a.vol_down_at_s
     host.sleep(max(due - host.now(), 0))
     at = host.now()
     w = {'source': WAKE_SOURCE, 'at_s': a.vol_down_at_s, 'ms': a.vol_down_ms, 'late_s': round(at - due, 3),
          'sent_s': None, 'returned_s': None, 'exit_status': None, 'result': None, 'detail': None}
+    try:
+        watch.check('pulse')
+    except HostSlept as e:
+        w['detail'] = 'not sent: the host slept between the start command and the pulse (%.3f s parted)' % e.parted_s
+        return w
     if at - due > LATE_S:
         w['detail'] = 'not sent: %.3f s after its time, more than %g s' % (at - due, LATE_S)
         return w
@@ -288,12 +382,14 @@ def present(host, serial, timeout):
     return listed(r.stdout, serial) if r.status == 0 else None
 
 
-def polls(host, deadline, poll_s):
+def polls(host, deadline, poll_s, watch, phase):
     """The time left, before each poll, until the deadline; the interval is slept between one poll and the next.
 
     Bounded twice, by the clock and by a count of polls, so a clock that stands still cannot make it run for ever.
+    Before each poll the watch is asked whether the host slept, which raises HostSlept for `phase` (#100).
     """
     for _ in range(int(math.ceil(max(deadline - host.now(), 0) / poll_s)) + 1):
+        watch.check(phase)
         left = deadline - host.now()
         if left <= 0:
             return
@@ -301,12 +397,12 @@ def polls(host, deadline, poll_s):
         host.sleep(max(min(poll_s, deadline - host.now()), 0))
 
 
-def wait(host, serial, deadline, poll_s):
+def wait(host, serial, deadline, poll_s, watch):
     """Poll until adb lists the board; the clock reading when it did, or None at the deadline.
 
-    Bounded as polls() is. An `adb devices` that fails is not the board being there.
+    Bounded as polls() is, and watched as it is. An `adb devices` that fails is not the board being there.
     """
-    for left in polls(host, deadline, poll_s):
+    for left in polls(host, deadline, poll_s, watch, 'wait_return'):
         if present(host, serial, min(left, COMMAND_CAP_S)):
             return host.now()
     return None
@@ -383,7 +479,7 @@ class Adb:
     name, reboots, address = 'adb', True, None
 
     def __init__(self, host, a):
-        self.host, self.serial = host, a.serial
+        self.host, self.serial, self.watch = host, a.serial, Watch(host)
 
     def probe(self, password):
         r = self.host.run([ADB, 'devices'], timeout=COMMAND_CAP_S)
@@ -406,7 +502,7 @@ class Adb:
         leave; neither ends the wait.
         """
         record = 'cat ' + record_of(remote)
-        for left in polls(self.host, deadline, a.poll_s):
+        for left in polls(self.host, deadline, a.poll_s, self.watch, 'wait_drop'):
             listed_now = present(self.host, self.serial, min(left, COMMAND_CAP_S))
             if listed_now is False:
                 return 'left', self.host.now()
@@ -435,7 +531,7 @@ class Adb:
             return 'unit_ended', 'wait_drop', when
         if how == 'left':
             rec['time_to_drop_s'] = round(when - started, 3)
-            back = wait(self.host, self.serial, deadline, a.poll_s)
+            back = wait(self.host, self.serial, deadline, a.poll_s, self.watch)
             rec['device_returned'] = back is not None
             if back is None:
                 return 'timed_out', 'wait_return', None
@@ -460,7 +556,7 @@ class Ssh:
     name, reboots = 'ssh', False
 
     def __init__(self, host, a):
-        self.host, self.script, self.address = host, a.ssh_script, None
+        self.host, self.script, self.address, self.watch = host, a.ssh_script, None, Watch(host)
         self.env = {'UNOQ_SERIAL': a.serial} if a.serial else {}  # the script's name for the board's key and address
 
     def probe(self, password):
@@ -486,11 +582,13 @@ class Ssh:
         """Poll the record until it holds a verdict, then copy the directory. None, or what it ended on.
 
         An ssh that reaches nothing is the board asleep or gone, and one that is answered without a verdict is a
-        trial still running, unless its unit has ended (#81): only that ends the wait early. Bounded twice, as wait() is.
+        trial still running, unless its unit has ended (#81): only that ends the wait early. Bounded twice, and watched,
+        as wait() is.
         """
         host, seen, answered, ended = self.host, None, None, None
         record = 'cat ' + record_of(remote)
         for _ in range(int(math.ceil(max(deadline - host.now(), 0) / a.poll_s)) + 1):
+            self.watch.check('wait_verdict')
             left = deadline - host.now()
             if left <= 0:
                 break
@@ -550,25 +648,35 @@ def trial(host, a, control, password, index, out):
     rec = {'type': 'trial', 'cycle': index, 'name': name, 'unit': unit_of(name), 'outcome': None, 'phase': None,
            'detail': None, 'failed_checks': None, 'estimated_suspended_s': None, 'time_to_drop_s': None, 'time_to_return_s': None,
            'time_to_verdict_s': None, 'device_returned': None, 'boot_id': None, 'dir': None, 'wake': None,
-           'wake_checks': None}
+           'wake_checks': None, 'host_slept_s': None}
 
     def end(outcome, phase=None, detail=None):
         rec.update(outcome=outcome, phase=phase, detail=detail)
         return rec
 
+    watch = control.watch
+    watch.reset()
     started = host.now()
     deadline = started + a.trial_timeout_s
-    r = control.shell(start_command(a, control, remote, rec['unit']), stdin=password + '\n', timeout=a.trial_timeout_s)
-    if r.timed_out:
-        return end('timed_out', 'start')
-    if r.status != 0:
-        return end('start_failed', 'start', said(r, password))
-
-    if a.vol_down_at_s is not None:  # before the wait: the run sleeps until the pulse's time, then waits as before
-        rec['wake'] = pulse(host, a, started)
-
     local = out / name
-    failure = control.collect(a, rec, password, started, deadline, remote, local)
+    try:
+        r = control.shell(start_command(a, control, remote, rec['unit']), stdin=password + '\n',
+                          timeout=a.trial_timeout_s)
+        watch.check('start')
+        if r.timed_out:
+            return end('timed_out', 'start')
+        if r.status != 0:
+            return end('start_failed', 'start', said(r, password))
+
+        if a.vol_down_at_s is not None:  # before the wait: the run sleeps until the pulse's time, then waits as before
+            rec['wake'] = pulse(host, a, started, watch)
+            watch.check('pulse')
+
+        failure = control.collect(a, rec, password, started, deadline, remote, local)
+        watch.check('pull')  # a sleep after the last poll voids the times taken at it
+    except HostSlept as e:  # a time taken before the sleep was seen is not one to keep
+        rec.update(host_slept_s=e.parted_s, time_to_drop_s=None, time_to_return_s=None, time_to_verdict_s=None)
+        failure = 'host_slept', e.phase, e.detail('trial')
     if local.is_dir():
         rec['dir'] = name  # whatever arrived is kept, whether or not the copy finished
     if failure:
@@ -616,7 +724,8 @@ def run(a, host):
         out.rmdir()  # ours and empty; a run that made no trial leaves nothing behind
         raise
 
-    trials, stopped, index = [], 'completed', 0
+    trials, stopped, index, slept = [], 'completed', 0, None
+    assertion = host.hold_awake()  # a warning in the summary when not held; the watch is the check either way (#100)
     try:
         for index in range(1, a.cycles + 1):
             rec = trial(host, a, control, password, index, out)
@@ -625,11 +734,23 @@ def run(a, host):
             trials.append(rec)
             if rec['outcome'] != 'pass':
                 stopped = rec['outcome']
+                if stopped == 'host_slept':
+                    slept = {'cycle': index, 'phase': rec['phase'], 'parted_s': rec['host_slept_s'],
+                             'detail': rec['detail']}
                 break
             if index < a.cycles:
+                control.watch.reset()
                 host.sleep(a.settle_s)  # the board is back and its record is in; let it settle before the next
+                try:
+                    control.watch.check('settle')
+                except HostSlept as e:  # the board waited for an unknown time: the run is not carried on
+                    stopped, slept = 'host_slept', {'cycle': index, 'phase': e.phase, 'parted_s': e.parted_s,
+                                                    'detail': e.detail('settling time after this cycle')}
+                    break
     except KeyboardInterrupt:
         stopped = 'interrupted'
+    finally:
+        host.release_awake()
 
     passed = sum(1 for t in trials if t['outcome'] == 'pass')
     failure = next((t for t in trials if t['outcome'] != 'pass'), None)
@@ -638,6 +759,8 @@ def run(a, host):
         'type': 'summary', 'serial': a.serial, 'mode': a.mode, 'out': str(out),
         'control': control.name, 'host': control.address, 'reboot_between_trials': control.reboots,
         'trial_options': a.trial_options,
+        # Whether an idle-sleep assertion was held for the run, and where the host was seen to have slept (#100).
+        'sleep_assertion': assertion, 'host_slept': slept,
         # None: this script drives no wake. Never a claim toward an acceptance criterion: it measures no energy (D52).
         'wake': None if a.vol_down_at_s is None else {
             'source': WAKE_SOURCE, 'at_s': a.vol_down_at_s, 'ms': a.vol_down_ms, 'adapter_serial': a.bughopper_serial,
@@ -652,7 +775,8 @@ def run(a, host):
         'first_failure': failure and {k: failure[k] for k in ('cycle', 'name', 'outcome', 'phase', 'detail',
                                                              'failed_checks', 'device_returned')},
         'trials': [{k: t[k] for k in ('cycle', 'name', 'outcome', 'estimated_suspended_s', 'time_to_drop_s',
-                                      'time_to_return_s', 'time_to_verdict_s', 'boot_id', 'wake_checks')}
+                                      'time_to_return_s', 'time_to_verdict_s', 'boot_id', 'wake_checks',
+                                      'host_slept_s')}
                    for t in trials],
     }
     (out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')

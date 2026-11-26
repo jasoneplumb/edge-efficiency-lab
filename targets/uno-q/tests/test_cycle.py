@@ -105,6 +105,18 @@ class FakeHost(cycle.Host):
     def env(self, name):
         return self.environ.get(name)
 
+    # The host's sleep (#100): `dozed` is how far the wall clock has run ahead of now(); nothing here sleeps the host.
+    dozed, assertion, released = 0.0, {'held': True, 'by': 'a stand-in for caffeinate', 'detail': None}, 0
+
+    def wall(self):
+        return self.t + self.dozed
+
+    def hold_awake(self):
+        return self.assertion
+
+    def release_awake(self):
+        self.released += 1
+
     def on_usb(self):
         return self.gone_from is None or not self.gone_from <= self.t < self.back_at
 

@@ -2307,3 +2307,52 @@ D4 line keep sending 20.**
   uploaded before this change has no `eel_arm_burst`; the router answers
   that the method is not available, the arm fails and the trial stops
   before the suspend (REQ-028), so an old upload cannot pass as the new one.
+
+## D55 — `cycle.py` holds a sleep assertion and ends a trial the host slept through (2026-11-26)
+
+Issue #100. On 2026-11-21 the bench host, a Mac on battery, slept through
+most of two `cycle.py` runs, and the summary of an hour's trial gave
+`time_to_verdict_s` 390.0 s (`trials/bench-2026-11-20T2337Z/`). Every time
+`cycle.py` keeps is by `time.monotonic()`, which on this host's Python is
+`mach_absolute_time()` (`time.get_clock_info`), documented by Apple as not
+advancing in sleep: upstream, not measured here. Both fixes the issue offered
+are taken.
+
+- **A sleep assertion, on macOS only**: `caffeinate -i -w PID` on
+  `cycle.py`'s own process, from just before the first trial to the summary,
+  released at the end and ended by `-w` with the process however it ends.
+  `caffeinate` is found on `PATH`. The summary's `sleep_assertion` says
+  whether one was held, by what command, and why not. One not held is a
+  warning in the summary, not a refusal, because the check below is what
+  makes a sleep visible and it does not depend on the assertion. `-i`
+  prevents idle sleep only: a sleep the operator asks for or a closed lid on
+  battery still happens, and is then caught by the check. On other systems no
+  assertion is taken (`systemd-inhibit` was not added; no Linux bench host is
+  in use).
+- **A jump check, on every system**: the wall clock, `time.time()`, against
+  `time.monotonic()`, from a reset at each trial's start and each settling
+  time's. The wall clock was chosen over `CLOCK_MONOTONIC` or
+  `mach_continuous_time()` because it certainly counts sleep on both systems;
+  its cost is that a wall clock set by hand or stepped by NTP also parts the
+  two, which ends the trial in the same way, a failure that is safe and says
+  what it may be. The bound, `HOST_SLEPT_S`, is 5 s, a candidate: below the
+  shortest sleep in `host-sleep.txt`, 7 s, and above what an NTP slew of at most
+  500 ppm (its documented limit, upstream) would part the clocks by over an
+  hour's trial, 1.8 s. It is checked after the start command, before a host-timed
+  pulse, before every poll, after the copy and after the settling time.
+- **A parting ends the trial**, outcome `host_slept`, with the phase it was
+  seen in and `host_slept_s`; the run stops, as at any other failure. The
+  record is not copied, because the time limit itself is void; it stays on the
+  board under its name. Marking the host-side figures and carrying on was the
+  other choice the issue named; it was not taken because the trial's limit,
+  the pulse's timing and the board's state at the next start all rest on the
+  same clock. A sleep in a settling time stops the run with no trial record
+  (`host_slept.phase` `settle`): the trial before it keeps its pass.
+- **A pulse whose time is reached after a sleep is not sent**, whatever
+  `late_s` says, and its trial ends `host_slept` at phase `pulse`.
+
+Not changed: the board-side records and every figure in them, and the time
+limit's own clock, which is still `time.monotonic()`. Tested against the fake
+command runner and the fake clock; the assertion was taken and released on
+the bench host once by hand. No sleep of a host has been through it and no
+run on the board.

@@ -50,7 +50,29 @@ The two clocks may differ by --clock-tolerance-ms plus --clock-tolerance-ppm of
 Linux's elapsed time (issue #66, D43). The default rate is twice the largest
 measured on one unit over three intervals of 126 s to 3606 s, rounded up; which
 of the two clocks is off is not established. The verdict carries the rate each
-trial measured, `rate_ppm`, so a change in it is seen.
+trial measured, `rate_ppm`, so a change in it is seen. Each probe's report
+also says whether a reset is inferred from it (`reset_inferred`: true when
+both readings were good and either clock check failed, null when there were
+not two good readings).
+
+The mode `awake` (issue #99) is the same probes over an interval with Linux
+awake and no suspend: read them, run --awake-command if one is given, wait
+--awake-s, read them again, judged by the same clock checks. Its purpose is a
+clock check shown failing for a cause that is known, for example
+
+    sudo systemd-run --collect python3 trial.py awake --probe rpc \\
+        --awake-command /opt/openocd/bin/arduino-reset.sh --out ...
+
+which resets the STM32 between the two readings. In place of REQ-017's checks
+the verdict names `wrapper_completed`, `sleep_selection_restored`,
+`interval_completed`, `same_boot` (the boot ID read before the first reading
+and after the last) and `stayed_awake` (the suspend counters did not move),
+and with a command `awake_command_exit_zero`. No RTC alarm is armed and
+nothing is suspended, so the suspend's options are refused with it. A reading
+over RPC after the interval waits, as the first one does, for a sketch that
+has not registered yet, since a reset sketch registers again. A reading
+through the debug port after a reset reads the address located before it;
+whether the block is at the same address after a reset is not known.
 """
 import argparse
 import json
@@ -79,6 +101,11 @@ CLOCK_TOLERANCE_MS = 500    # the fixed part, for the reads; D39's candidate, no
 CLOCK_TOLERANCE_PPM = 2000  # twice the largest rate in trials/long-2026-11-17T060200Z, rounded up; one unit (D43)
 RPC_WAIT_S = 30       # a candidate: the sketch first answered 23.08 to 23.97 s into 8 boots (trials/bridge-reboot-*)
 RPC_WAIT_STEP_S = 1
+AWAKE = 'awake'
+AWAKE_S = 30          # a candidate, not derived from a record
+AWAKE_MAX_S = 86400
+AWAKE_COMMAND_LIMIT_S = 60  # a candidate: how long arduino-reset.sh takes on the board is not recorded
+ALARM_S, OBSERVE_S, WAKE_MARGIN_S = 20, 30, 5.0  # the suspend modes' defaults
 
 
 class StopBeforeSuspend(Exception):
@@ -118,6 +145,10 @@ class Target:
 
     def run_suspend(self, mode, stdout, stderr):
         return subprocess.call([sys.executable, str(SUSPEND), mode], stdout=stdout, stderr=stderr)
+
+    def run_command(self, argv, stdout, stderr, timeout):
+        """--awake-command, with no shell. Raises subprocess.TimeoutExpired, the command killed, past `timeout`."""
+        return subprocess.call(argv, stdout=stdout, stderr=stderr, timeout=timeout)
 
     def reboot(self):
         subprocess.call(['systemctl', 'reboot'])
@@ -175,6 +206,12 @@ def suspend_stats(target):
     return stats
 
 
+def linux_state(target):
+    """The boot ID and the suspend counters, read around an awake interval."""
+    return {'boot_id': target.read(target.proc / 'sys' / 'kernel' / 'random' / 'boot_id'),
+            'suspend_stats': suspend_stats(target)}
+
+
 def records(path):
     """suspend.py's stdout as a list of dicts; lines that are not JSON objects are dropped."""
     out = []
@@ -223,6 +260,29 @@ def judge(recs, exit_status, error=None, restored=True):
     }
     return {'pass': all(checks.values()), 'checks': checks, 'error': error,
             'estimated_suspended_s': after.get('estimated_suspended_s') if after else None}
+
+
+def judge_awake(awake, error, restored):
+    """The Linux-side checks of an awake interval (issue #99), in place of REQ-017's: nothing was suspended."""
+    before, after = awake['linux_before'], awake['linux_after']
+
+    def counts(state):
+        try:
+            return int(state['suspend_stats']['success']), int(state['suspend_stats']['fail'])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    checks = {
+        'wrapper_completed': error is None,
+        'sleep_selection_restored': restored,
+        'interval_completed': awake['waited_s'] == awake['awake_s'],
+        'same_boot': bool(before and after and before['boot_id'] and before['boot_id'] == after['boot_id']),
+        'stayed_awake': bool(before and after and counts(before) is not None and counts(before) == counts(after)),
+    }
+    if awake['command_asked']:
+        c = awake['command']
+        checks['awake_command_exit_zero'] = bool(c and c['exit_status'] == 0)
+    return {'pass': all(checks.values()), 'checks': checks, 'error': error, 'estimated_suspended_s': None}
 
 
 def mcu_requested(args):
@@ -277,11 +337,14 @@ def judge_mcu(args, mcu, suspended_s):
         checks[src + '_probe_after'] = bool(after and after.get('ok'))
         checks[src + '_clock_not_backwards'] = not_backwards
         checks[src + '_clock_advanced'] = advanced
-        report['probes'][src] = {'before': before, 'after': after, 'clock': figures}
+        report['probes'][src] = {'before': before, 'after': after, 'clock': figures,
+                                 'reset_inferred': None if figures is None else not (not_backwards and advanced)}
         if src == 'rpc':
             report['probes'][src]['wait'] = mcu['rpc_wait']  # None: the trial stopped before it was read
+            if args.mode == AWAKE:
+                report['probes'][src]['wait_after'] = mcu['rpc_wait_after']
     timed = isinstance(suspended_s, (int, float)) and not isinstance(suspended_s, bool)
-    backstop = args.alarm_s - args.wake_margin_s
+    backstop = None if args.mode == AWAKE else args.alarm_s - args.wake_margin_s  # no alarm when awake
     if args.arm_ms is not None:
         arm = mcu['arm']
         before, after = mcu['probes']['rpc'].get('before'), mcu['probes']['rpc'].get('after')
@@ -309,11 +372,13 @@ def read_probe(src, target, mcu):
     return target.debug_probe().read(mcu['debug_addr'])
 
 
-def first_rpc_reading(args, target, mcu, log):
-    """The reading over RPC before the suspend, made again while the sketch has not registered yet (issue #78).
+def waited_rpc_reading(args, target, mcu, log, phase='before'):
+    """A reading over RPC, made again while the sketch has not registered yet (issue #78).
 
-    Bounded by the sleeps between tries, which add up to --rpc-wait-s at most, so it ends whatever the clocks do.
-    What the wait took is kept in mcu['rpc_wait'] and, when there was a second try, logged as `rpc_wait`.
+    The one before the suspend or the interval, and in the mode awake the one after it too (issue #99): a sketch
+    reset in the interval registers again. Bounded by the sleeps between tries, which add up to --rpc-wait-s at
+    most, so it ends whatever the clocks do. What the wait took is kept in mcu['rpc_wait'] (mcu['rpc_wait_after']
+    after) and, when there was a second try, logged as `rpc_wait` with its phase.
     """
     reading, tries, slept, first = target.rpc_state(), 1, 0.0, None
     while bridge_rpc.unregistered(reading) and slept < args.rpc_wait_s:
@@ -322,10 +387,10 @@ def first_rpc_reading(args, target, mcu, log):
         target.sleep(step)
         slept += step
         reading, tries = target.rpc_state(), tries + 1
-    mcu['rpc_wait'] = wait = {'tries': tries, 'slept_s': round(slept, 3), 'limit_s': args.rpc_wait_s,
-                              'first_failure': first}
+    mcu['rpc_wait' if phase == 'before' else 'rpc_wait_after'] = wait = {
+        'tries': tries, 'slept_s': round(slept, 3), 'limit_s': args.rpc_wait_s, 'first_failure': first}
     if tries > 1:
-        log('rpc_wait', ok=reading['ok'], failure=reading['failure'], **wait)
+        log('rpc_wait', phase=phase, ok=reading['ok'], failure=reading['failure'], **wait)
     return reading
 
 
@@ -341,7 +406,7 @@ def before_suspend(args, target, mcu, log):
                 log('probe', phase='before', **reading)
                 raise StopBeforeSuspend('debug probe not located: %s: %s' % (e.failure, e.detail))
             log('probe_located', addr='0x%08x' % mcu['debug_addr'])
-        reading = first_rpc_reading(args, target, mcu, log) if src == 'rpc' else read_probe(src, target, mcu)
+        reading = waited_rpc_reading(args, target, mcu, log) if src == 'rpc' else read_probe(src, target, mcu)
         mcu['probes'][src]['before'] = reading
         log('probe', phase='before', **reading)
         if not reading['ok']:
@@ -396,6 +461,56 @@ def restore_uart_wakeup(target, mcu, log):
     u['end'] = target.read(u['path'])
 
 
+def run_awake_command(args, target, out, log):
+    """--awake-command, once, its output under --out; a command that cannot start or does not end is recorded."""
+    argv = shlex.split(args.awake_command)
+    c = {'argv': argv, 'exit_status': None, 'failure': None, 'detail': None, 'limit_s': AWAKE_COMMAND_LIMIT_S,
+         'boottime_ns': [target.boottime_ns(), None]}
+    log('awake_command_started', argv=argv)
+    with open(out / 'awake_command.out', 'w') as so, open(out / 'awake_command.err', 'w') as se:
+        try:
+            c['exit_status'] = target.run_command(argv, so, se, AWAKE_COMMAND_LIMIT_S)
+        except subprocess.TimeoutExpired:
+            c.update(failure='timeout', detail='killed after %d s' % AWAKE_COMMAND_LIMIT_S)
+        except OSError as e:
+            c.update(failure='not-started', detail='%s: %s' % (type(e).__name__, e))
+    c['boottime_ns'][1] = target.boottime_ns()
+    log('awake_command', **c)
+    return c
+
+
+def awake_interval(args, target, out, awake, log):
+    """The interval with Linux awake: the command, if there is one, then --awake-s in steps, each logged."""
+    if args.awake_command:
+        awake['command'] = run_awake_command(args, target, out, log)
+    awake['waited_s'] = wait_in_steps(target, args.awake_s, 'awake', log)
+
+
+def wait_in_steps(target, seconds, event, log):
+    """Wait `seconds` in steps of OBSERVE_STEP_S, logging each with the USB controller's state; returns the time."""
+    waited = 0
+    while waited < seconds:
+        step = min(OBSERVE_STEP_S, seconds - waited)
+        target.sleep(step)
+        waited += step
+        log(event, after_s=waited, usb_state=usb_state(target))
+    return waited
+
+
+def suspend_interval(args, target, out, log):
+    """The RTC alarm, the suspend and the observation afterwards. Returns suspend.py's exit status."""
+    alarm = target.sys / 'class' / 'rtc' / 'rtc0' / 'wakealarm'
+    target.write(alarm, '0\n')
+    target.write(alarm, '+%d\n' % args.alarm_s)
+    log('alarm_armed', wakealarm=target.read(alarm))
+    with open(out / 'suspend.json', 'w') as so, open(out / 'suspend.err', 'w') as se:
+        exit_status = target.run_suspend(args.mode, so, se)
+    log('suspend_returned', exit_status=exit_status, suspend_stats=suspend_stats(target),
+        usb_state=usb_state(target))
+    wait_in_steps(target, args.observe_s, 'observe', log)
+    return exit_status
+
+
 def run(args, target):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=False)  # refuse to overwrite a trial, as capture.py refuses a trace
@@ -409,38 +524,37 @@ def run(args, target):
         return fields
 
     power = target.sys / 'power'
-    alarm = target.sys / 'class' / 'rtc' / 'rtc0' / 'wakealarm'
     original = selected(target.read(power / 'mem_sleep'))
     extras = mcu_requested(args)
     mcu = {'probes': {src: {} for src in args.probe}, 'debug_addr': args.probe_addr, 'arm': None, 'uart': None,
-           'rpc_wait': None}
+           'rpc_wait': None, 'rpc_wait_after': None}
+    awake = None if args.mode != AWAKE else {
+        'awake_s': args.awake_s, 'waited_s': 0, 'command_asked': args.awake_command is not None, 'command': None,
+        'linux_before': None, 'linux_after': None}
     start = dict(mode=args.mode, alarm_s=args.alarm_s, mem_sleep=target.read(power / 'mem_sleep'),
                  usb_state=usb_state(target))
     if extras:
         start['options'] = {k: getattr(args, k) for k in ('probe', 'probe_addr', 'clock_tolerance_ms',
                                                          'clock_tolerance_ppm', 'arm_ms', 'arm_burst', 'expect_no_wake',
                                                          'wake_margin_s', 'uart_wakeup', 'uart_wakeup_path',
-                                                         'rpc_wait_s')}
+                                                         'rpc_wait_s', 'awake_s', 'awake_command')}
     log('start', **start)
     exit_status = error = stopped = None
     try:
+        if awake:
+            awake['linux_before'] = linux_state(target)
+            log('linux_before', **awake['linux_before'])
         if extras:
             before_suspend(args, target, mcu, log)
-        target.write(alarm, '0\n')
-        target.write(alarm, '+%d\n' % args.alarm_s)
-        log('alarm_armed', wakealarm=target.read(alarm))
-        with open(out / 'suspend.json', 'w') as so, open(out / 'suspend.err', 'w') as se:
-            exit_status = target.run_suspend(args.mode, so, se)
-        log('suspend_returned', exit_status=exit_status, suspend_stats=suspend_stats(target),
-            usb_state=usb_state(target))
-        waited = 0
-        while waited < args.observe_s:
-            step = min(OBSERVE_STEP_S, args.observe_s - waited)
-            target.sleep(step)
-            waited += step
-            log('observe', after_s=waited, usb_state=usb_state(target))
+        if awake:
+            awake_interval(args, target, out, awake, log)
+        else:
+            exit_status = suspend_interval(args, target, out, log)
         for src in args.probe:  # after the observation, as on 2026-11-16, so the links have had time to return
-            reading = read_probe(src, target, mcu)
+            if awake and src == 'rpc':  # a sketch reset in the interval registers again (issue #99)
+                reading = waited_rpc_reading(args, target, mcu, log, phase='after')
+            else:
+                reading = read_probe(src, target, mcu)
             mcu['probes'][src]['after'] = reading
             log('probe', phase='after', **reading)
     except StopBeforeSuspend as e:  # not the wrapper's failure: the trial could not be what was asked
@@ -457,14 +571,22 @@ def run(args, target):
             except OSError as e:
                 log('restore_failed', error=str(e))
         restore_uart_wakeup(target, mcu, log)
+    if awake:
+        awake['linux_after'] = linux_state(target)
+        log('linux_after', **awake['linux_after'])
     usb_end = usb_state(target)
     restored = original is None or selected(target.read(power / 'mem_sleep')) == original
-    verdict = judge(records(out / 'suspend.json'), exit_status, error, restored)
+    if awake:
+        verdict = judge_awake(awake, error, restored)
+    else:
+        verdict = judge(records(out / 'suspend.json'), exit_status, error, restored)
     if extras:
         checks, report = judge_mcu(args, mcu, verdict['estimated_suspended_s'])
         verdict['checks'].update(checks)
         verdict['pass'] = all(verdict['checks'].values())
         verdict.update(stopped_before_suspend=stopped, mcu=report)
+    if awake:
+        verdict['awake'] = {k: awake[k] for k in ('awake_s', 'waited_s', 'command', 'linux_before', 'linux_after')}
     verdict = log('verdict', mode=args.mode, usb_state_end=usb_end,
                   mem_sleep_end=target.read(power / 'mem_sleep'), **verdict)
     print(json.dumps(verdict), flush=True)
@@ -480,10 +602,12 @@ def _address(text):
 
 def parse(argv):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('mode', choices=['deep', 's2idle'])
+    p.add_argument('mode', choices=['deep', 's2idle', AWAKE],
+                   help='a suspend to deep or s2idle, or %s: an interval with Linux awake, no suspend' % AWAKE)
     p.add_argument('--out', required=True, help='new directory for this trial; must not exist')
-    p.add_argument('--alarm-s', type=int, default=20, help='RTC alarm, seconds from now (default 20)')
-    p.add_argument('--observe-s', type=int, default=30, help='watch the USB controller this long afterwards')
+    p.add_argument('--alarm-s', type=int, help='RTC alarm, seconds from now (default %d)' % ALARM_S)
+    p.add_argument('--observe-s', type=int,
+                   help='watch the USB controller this long afterwards (default %d)' % OBSERVE_S)
     p.add_argument('--reboot-if-usb-lost', action='store_true',
                    help='reboot when the USB device controller is not configured at the end')
     m = p.add_argument_group('the microcontroller (each off by default)')
@@ -506,8 +630,9 @@ def parse(argv):
                         % (bridge_rpc.BURST_MIN, bridge_rpc.BURST_MAX, bridge_rpc.BURST))
     m.add_argument('--expect-no-wake', action='store_true',
                    help='the control: Linux must sleep until the RTC alarm, less the margin')
-    m.add_argument('--wake-margin-s', type=float, default=5,
-                   help='a wake counts as before the RTC alarm when it is this much earlier (default 5)')
+    m.add_argument('--wake-margin-s', type=float,
+                   help='a wake counts as before the RTC alarm when it is this much earlier (default %g)'
+                        % WAKE_MARGIN_S)
     m.add_argument('--uart-wakeup', choices=['enabled', 'disabled'],
                    help='set the router UART\'s power/wakeup for the trial and put back the value found')
     m.add_argument('--uart-wakeup-path',
@@ -517,17 +642,50 @@ def parse(argv):
                         'has not registered with the router yet; 0 for one try (default %d)' % RPC_WAIT_S)
     m.add_argument('--router-sock', default=bridge_rpc.SOCK, help='default %s' % bridge_rpc.SOCK)
     m.add_argument('--openocd', default=mcuprobe.OPENOCD, help='OpenOCD command line (default: the board\'s)')
+    w = p.add_argument_group('the mode %s (issue #99)' % AWAKE)
+    w.add_argument('--awake-s', type=int,
+                   help='how long to wait with Linux awake between the two readings, after the command '
+                        '(default %d)' % AWAKE_S)
+    w.add_argument('--awake-command',
+                   help='run this once, with no shell, just after the first readings; it must end within %d s'
+                        % AWAKE_COMMAND_LIMIT_S)
     a = p.parse_args(argv)
     a.probe = list(dict.fromkeys(a.probe or []))
-    if a.alarm_s < 5:
-        p.error('--alarm-s below 5 can fire before the suspend is entered')
+    if a.mode == AWAKE:
+        given = [flag for flag, value in (('--alarm-s', a.alarm_s), ('--observe-s', a.observe_s),
+                                          ('--wake-margin-s', a.wake_margin_s), ('--arm-ms', a.arm_ms),
+                                          ('--uart-wakeup', a.uart_wakeup)) if value is not None]
+        if a.expect_no_wake:
+            given.append('--expect-no-wake')
+        if given:
+            p.error('%s: nothing is suspended in the mode %s' % (', '.join(given), AWAKE))
+        if not a.probe:
+            p.error('the mode %s needs --probe: the interval is judged on the microcontroller\'s clock' % AWAKE)
+        a.awake_s = AWAKE_S if a.awake_s is None else a.awake_s
+        if not 1 <= a.awake_s <= AWAKE_MAX_S:
+            p.error('--awake-s must be from 1 to %d' % AWAKE_MAX_S)
+        if a.awake_command is not None:
+            try:
+                words = shlex.split(a.awake_command)
+            except ValueError as e:
+                p.error('--awake-command: %s' % e)
+            if not words:
+                p.error('--awake-command is empty')
+    else:
+        if a.awake_s is not None or a.awake_command is not None:
+            p.error('--awake-s and --awake-command need the mode %s' % AWAKE)
+        a.alarm_s = ALARM_S if a.alarm_s is None else a.alarm_s
+        a.observe_s = OBSERVE_S if a.observe_s is None else a.observe_s
+        a.wake_margin_s = WAKE_MARGIN_S if a.wake_margin_s is None else a.wake_margin_s
+        if a.alarm_s < 5:
+            p.error('--alarm-s below 5 can fire before the suspend is entered')
     if a.probe_addr is not None and 'debug' not in a.probe:
         p.error('--probe-addr needs --probe debug')
     if not (math.isfinite(a.clock_tolerance_ms) and a.clock_tolerance_ms > 0):
         p.error('--clock-tolerance-ms must be a number above 0')
     if not (math.isfinite(a.clock_tolerance_ppm) and 0 <= a.clock_tolerance_ppm < 1e6):
         p.error('--clock-tolerance-ppm must be a number from 0 to below 1000000')
-    if not (math.isfinite(a.wake_margin_s) and 0 < a.wake_margin_s < a.alarm_s):
+    if a.wake_margin_s is not None and not (math.isfinite(a.wake_margin_s) and 0 < a.wake_margin_s < a.alarm_s):
         p.error('--wake-margin-s must be above 0 and below --alarm-s')
     if a.arm_ms is not None:
         if 'rpc' not in a.probe:

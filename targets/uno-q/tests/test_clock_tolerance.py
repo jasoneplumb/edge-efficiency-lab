@@ -3,7 +3,9 @@
 Two kinds of test. RecordsTest reads the records committed under `trials/`
 from the board of 2026-11-16 and 2026-11-17, one unit, and derives the default
 rate from them: nothing here copies a figure out of a document. The others
-are made-up readings on both sides of the bound, and resets. No test runs
+are made-up readings on both sides of the bound, and resets, some of them
+inside an awake interval with a stand-in for arduino-reset.sh (issue #99).
+No test runs
 anything on a board, and the records are read, never written.
 """
 import contextlib
@@ -220,6 +222,45 @@ class TrialTest(unittest.TestCase):
         for bad in ('-1', 'nan', 'inf', 'x', '1000000'):
             with self.subTest(bad=bad), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 parse('--clock-tolerance-ppm', bad)
+
+
+class AwakeTest(unittest.TestCase):
+    """The same bound over an awake interval (issue #99), through trial.run on test_trial_mcu's AwakeTarget."""
+
+    setUp, fresh, failed = (getattr(mcu.McuTrialCase, name) for name in ('setUp', 'fresh', 'failed'))
+    trial = mcu.AwakeTest.trial
+
+    def test_an_hour_awake_at_the_measured_rate_passes_and_infers_no_reset(self):
+        status, verdict, _, _ = self.trial(['--probe', 'rpc', '--awake-s', '3600'],
+                                           rpc=mcu.good('rpc', t_s=100.0 + 3606, millis=50000 + 3606000 - 3521))
+        self.assertEqual(status, 0, self.failed(verdict))
+        probe = verdict['mcu']['probes']['rpc']
+        self.assertEqual((probe['clock']['rate_ppm'], probe['clock']['tolerance_ms']), (-976.4, 7712.0))
+        self.assertFalse(probe['reset_inferred'])
+
+    def test_a_reset_late_in_an_awake_hour_that_does_not_go_backwards_fails_the_advance(self):
+        """Up 10 s at the first reading, reset by the command, and up 1803 s at the second: ahead, and far short."""
+        status, verdict, _, _ = self.trial(
+            ['--probe', 'rpc', '--awake-s', '3600', '--awake-command', mcu.RESET],
+            rpc=[mcu.reading('rpc', 100.0, 10000)], reset=[mcu.reading('rpc', 3706.0, 1803000)])
+        self.assertEqual(status, 1)
+        self.assertEqual(self.failed(verdict), {'rpc_clock_advanced'})
+        probe = verdict['mcu']['probes']['rpc']
+        self.assertTrue(probe['reset_inferred'])
+        self.assertLess(probe['clock']['rate_ppm'], -400000)
+
+    def test_a_reset_lost_inside_the_bound_is_not_seen(self):
+        """What D39 says of the bound holds awake too: a restart costing no more than the tolerance passes."""
+        bound = trial.clock_tolerance(3606000, FIXED, RATE)
+        for lost_ms, want in ((bound, 0), (bound + 1, 1)):
+            with self.subTest(lost_ms=lost_ms):
+                self.fresh()
+                status, verdict, _, _ = self.trial(
+                    ['--probe', 'rpc', '--awake-s', '3600', '--awake-command', mcu.RESET],
+                    rpc=[mcu.reading('rpc', 100.0, 1000, span_ms=0)],
+                    reset=[mcu.reading('rpc', 3706.0, int(1000 + 3606000 - lost_ms), span_ms=0)])
+                self.assertEqual(status, want, verdict['mcu']['probes']['rpc']['clock'])
+                self.assertEqual(verdict['mcu']['probes']['rpc']['reset_inferred'], bool(want))
 
 
 if __name__ == '__main__':

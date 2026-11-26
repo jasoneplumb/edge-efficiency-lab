@@ -359,6 +359,210 @@ class McuTrialTest(McuTrialCase):
         self.assertEqual(sum(k.startswith('rpc_') for k in verdict['checks']), 4)
 
 
+AWAKE_LINUX = ['wrapper_completed', 'sleep_selection_restored', 'interval_completed', 'same_boot', 'stayed_awake']
+RESET = '/opt/openocd/bin/arduino-reset.sh'
+NOT_AVAILABLE = [2, 'method eel_state not available']  # the router's answer before the sketch registers (#78)
+
+
+def unregistered(t_s):
+    r = reading('rpc', t_s, 0, ok=False, failure='remote-error')
+    r.update(remote_error=NOT_AVAILABLE, detail=str(NOT_AVAILABLE))
+    return r
+
+
+class AwakeTarget(McuTarget):
+    """McuTarget with a boot ID, a fake clock and a stand-in for --awake-command (issue #99).
+
+    `reset` stands in for arduino-reset.sh: when the command runs, the readings still to come are replaced by these,
+    as if the STM32 restarted. `boot_after` and `stats_after` change the boot ID or the suspend counters at the
+    command. `command_raises` is what the command's start or end raises instead of returning `command_exit`.
+    """
+
+    def __init__(self, root, *, command_exit=0, command_raises=None, reset=None, debug_reset=None, boot_after=None,
+                 stats_after=None, **kw):
+        super().__init__(root, **kw)
+        self.boot = root / 'proc/sys/kernel/random/boot_id'
+        self.boot.parent.mkdir(parents=True, exist_ok=True)
+        self.boot.write_text('6f0c0a5e-0000-4000-8000-000000000001\n')
+        self.command_exit, self.command_raises = command_exit, command_raises
+        self.reset, self.debug_reset, self.boot_after, self.stats_after = reset, debug_reset, boot_after, stats_after
+        self.now_ns, self.commands = 100 * 10 ** 9, []
+
+    def boottime_ns(self):
+        return self.now_ns
+
+    def sleep(self, seconds):
+        super().sleep(seconds)
+        self.now_ns += int(seconds * 1e9)
+
+    def run_command(self, argv, stdout, stderr, timeout):
+        self.events.append('command ' + ' '.join(argv))
+        self.commands.append((argv, timeout))
+        self.now_ns += 2 * 10 ** 9
+        if self.reset is not None:
+            self.rpc_readings = list(self.reset)
+        if self.debug_reset is not None:
+            self.debug_readings = list(self.debug_reset)
+        if self.boot_after:
+            self.boot.write_text(self.boot_after + '\n')
+        for name, value in (self.stats_after or {}).items():
+            (self.sys / 'power/suspend_stats' / name).write_text(value + '\n')
+        stdout.write('made up\n')
+        if self.command_raises:
+            raise self.command_raises
+        return self.command_exit
+
+
+class AwakeTest(McuTrialCase):
+    """The mode awake: the probes read around an interval with Linux awake, and a reset of the STM32 inside it."""
+
+    def trial(self, argv=(), **kw):
+        target = AwakeTarget(self.root, **kw)
+        out = self.root / 'out'
+        args = trial.parse(['awake', '--out', str(out), *argv])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            status = trial.run(args, target)
+        log = [json.loads(line) for line in (out / 'trial.ndjson').read_text().splitlines()]
+        verdict = json.loads(buf.getvalue())
+        self.assertEqual(verdict, log[-1])
+        return status, verdict, log, target
+
+    def restarted(self, t_s=130.0, millis=2500, unregistered_tries=2):
+        """What the fake gives after a reset: the router's refusal while the sketch registers again, then a clock
+        that restarted from zero. Made up, not read from the board."""
+        return [unregistered(t_s - 1 - i) for i in range(unregistered_tries)] + [reading('rpc', t_s, millis)]
+
+    def test_an_awake_interval_with_nothing_done_passes(self):
+        status, verdict, log, target = self.trial(['--probe', 'rpc', '--awake-s', '27'])
+        self.assertEqual(status, 0, self.failed(verdict))
+        self.assertEqual(list(verdict['checks']), AWAKE_LINUX + [
+            'rpc_probe_before', 'rpc_probe_after', 'rpc_clock_not_backwards', 'rpc_clock_advanced'])
+        self.assertEqual(target.events, ['rpc_state', 'rpc_state'])  # no alarm, no suspend, no UART
+        self.assertEqual(target.slept, [5, 5, 5, 5, 5, 2])
+        self.assertEqual(target.alarm_writes, [])
+        self.assertFalse((self.root / 'out' / 'suspend.json').exists())
+        self.assertIsNone(verdict['estimated_suspended_s'])
+        self.assertFalse(verdict['mcu']['probes']['rpc']['reset_inferred'])
+        self.assertIsNone(verdict['mcu']['probes']['rpc']['wait_after']['first_failure'])
+        self.assertNotIn('backstop', verdict['mcu'])
+        a = verdict['awake']
+        self.assertEqual((a['awake_s'], a['waited_s'], a['command']), (27, 27, None))
+        self.assertEqual(a['linux_before'], a['linux_after'])
+        self.assertEqual(a['linux_before']['boot_id'], '6f0c0a5e-0000-4000-8000-000000000001')
+        self.assertEqual([r['after_s'] for r in log if r['type'] == 'awake'], [5, 10, 15, 20, 25, 27])
+        self.assertIsNone(log[0]['alarm_s'])
+        self.assertEqual((log[0]['options']['awake_s'], log[0]['options']['awake_command']), (27, None))
+
+    def test_a_reset_between_the_reads_fails_on_the_clock_checks_and_says_so(self):
+        status, verdict, log, target = self.trial(['--probe', 'rpc', '--awake-command', RESET],
+                                                  reset=self.restarted())
+        self.assertEqual(status, 1)
+        self.assertFalse(verdict['pass'])
+        self.assertEqual(self.failed(verdict), {'rpc_clock_not_backwards', 'rpc_clock_advanced'})
+        self.assertTrue(verdict['checks']['awake_command_exit_zero'])
+        probe = verdict['mcu']['probes']['rpc']
+        self.assertTrue(probe['reset_inferred'])
+        self.assertIn('clock going backwards', verdict['mcu']['reset_detection'])
+        self.assertLess(probe['clock']['difference_ms'], -27000)
+        self.assertEqual(probe['after']['millis'], [2500, 2506])  # judged on the good reading after the wait
+        self.assertEqual((probe['wait_after']['tries'], probe['wait_after']['slept_s']), (3, 2))
+        self.assertEqual(probe['wait_after']['first_failure'], {'failure': 'remote-error', 'detail': str(NOT_AVAILABLE)})
+        self.assertEqual(target.events, ['rpc_state', 'command ' + RESET, 'rpc_state', 'rpc_state', 'rpc_state'])
+        self.assertEqual(target.commands, [([RESET], trial.AWAKE_COMMAND_LIMIT_S)])
+        c = verdict['awake']['command']
+        self.assertEqual((c['argv'], c['exit_status'], c['failure']), ([RESET], 0, None))
+        self.assertEqual(c['boottime_ns'][1] - c['boottime_ns'][0], 2 * 10 ** 9)
+        self.assertEqual((self.root / 'out' / 'awake_command.out').read_text(), 'made up\n')
+        waits = [r for r in log if r['type'] == 'rpc_wait']
+        self.assertEqual([(r['phase'], r['ok']) for r in waits], [('after', True)])
+
+    def test_a_reset_seen_through_both_probes(self):
+        status, verdict, _, target = self.trial(
+            ['--probe', 'debug', '--probe', 'rpc', '--probe-addr', '0x2003a1c0', '--awake-command', RESET],
+            reset=self.restarted(unregistered_tries=0), debug_reset=[reading('debug', 131.0, 3500)])
+        self.assertEqual(status, 1)
+        self.assertEqual(self.failed(verdict), {'debug_clock_not_backwards', 'debug_clock_advanced',
+                                                'rpc_clock_not_backwards', 'rpc_clock_advanced'})
+        self.assertEqual({s: p['reset_inferred'] for s, p in verdict['mcu']['probes'].items()},
+                         {'debug': True, 'rpc': True})
+        self.assertEqual(target.events, ['debug_read 0x2003a1c0', 'rpc_state', 'command ' + RESET,
+                                         'debug_read 0x2003a1c0', 'rpc_state'])
+
+    def test_a_sketch_that_does_not_register_again_is_an_unreadable_after_not_a_reset(self):
+        status, verdict, _, target = self.trial(['--probe', 'rpc', '--awake-command', RESET, '--rpc-wait-s', '2'],
+                                                reset=self.restarted(unregistered_tries=3))
+        self.assertEqual(status, 1)
+        self.assertEqual(self.failed(verdict), {'rpc_probe_after', 'rpc_clock_not_backwards', 'rpc_clock_advanced'})
+        self.assertIsNone(verdict['mcu']['probes']['rpc']['reset_inferred'])
+        self.assertEqual(verdict['mcu']['probes']['rpc']['wait_after']['tries'], 3)
+
+    def test_each_awake_check_can_fail(self):
+        cases = [
+            ('another boot', dict(boot_after='6f0c0a5e-0000-4000-8000-000000000002'), {'same_boot'}),
+            ('a suspend in the interval', dict(stats_after={'success': '1'}), {'stayed_awake'}),
+            ('a failed suspend in the interval', dict(stats_after={'fail': '1'}), {'stayed_awake'}),
+            ('the counters unreadable', dict(stats_after={'success': 'x'}), {'stayed_awake'}),
+            ('the command fails', dict(command_exit=1), {'awake_command_exit_zero'}),
+            ('the command does not end', dict(command_raises=trial.subprocess.TimeoutExpired(RESET, 60)),
+             {'awake_command_exit_zero'}),
+            ('the command cannot start', dict(command_raises=FileNotFoundError(2, 'No such file or directory')),
+             {'awake_command_exit_zero'}),
+        ]
+        for name, kw, want in cases:
+            with self.subTest(name):
+                self.fresh()
+                status, verdict, _, _ = self.trial(['--probe', 'rpc', '--awake-command', RESET], **kw)
+                self.assertEqual(status, 1)
+                self.assertEqual(self.failed(verdict), want)
+        c = verdict['awake']['command']
+        self.assertEqual((c['exit_status'], c['failure']), (None, 'not-started'))
+
+    def test_a_timed_out_command_is_recorded_as_such(self):
+        _, verdict, _, _ = self.trial(['--probe', 'rpc', '--awake-command', RESET],
+                                      command_raises=trial.subprocess.TimeoutExpired(RESET, 60))
+        c = verdict['awake']['command']
+        self.assertEqual((c['exit_status'], c['failure'], c['detail']), (None, 'timeout', 'killed after 60 s'))
+
+    def test_a_probe_unreadable_before_stops_the_interval(self):
+        status, verdict, log, target = self.trial(
+            ['--probe', 'rpc', '--awake-command', RESET, '--rpc-wait-s', '0'],
+            rpc=[reading('rpc', 0, 0, ok=False, failure='timeout')])
+        self.assertEqual(status, 1)
+        self.assertTrue(verdict['stopped_before_suspend'])
+        self.assertEqual(self.failed(verdict), {'interval_completed', 'awake_command_exit_zero', 'rpc_probe_before',
+                                                'rpc_probe_after', 'rpc_clock_not_backwards', 'rpc_clock_advanced'})
+        self.assertEqual(target.commands, [])
+        self.assertEqual(target.slept, [])
+        self.assertEqual(verdict['awake']['waited_s'], 0)
+
+    def test_a_failure_of_the_wrapper_in_the_interval_ends_in_a_verdict(self):
+        class Broken(AwakeTarget):
+            def sleep(self, seconds):
+                raise OSError(4, 'Interrupted system call')
+
+        target = Broken(self.root)
+        out = self.root / 'out'
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            status = trial.run(trial.parse(['awake', '--out', str(out), '--probe', 'rpc']), target)
+        verdict = json.loads(buf.getvalue())
+        self.assertEqual(status, 1)
+        self.assertEqual(self.failed(verdict), {'wrapper_completed', 'interval_completed', 'rpc_probe_after',
+                                                'rpc_clock_not_backwards', 'rpc_clock_advanced'})
+        self.assertIn('Interrupted system call', verdict['error'])
+
+    def test_the_order_of_things(self):
+        _, _, log, _ = self.trial(['--probe', 'rpc', '--awake-command', RESET], reset=self.restarted())
+        types = [r['type'] if r['type'] != 'probe' else 'probe ' + r['phase'] for r in log]
+        firsts = [types.index(t) for t in ('start', 'linux_before', 'probe before', 'awake_command_started',
+                                           'awake_command', 'awake', 'rpc_wait', 'probe after', 'linux_after',
+                                           'verdict')]
+        self.assertEqual(firsts, sorted(firsts))
+        self.assertNotIn('alarm_armed', types)
+        self.assertNotIn('suspend_returned', types)
+
+
 class ClockChecksTest(unittest.TestCase):
     def test_the_midpoints_are_compared(self):
         b = {'ok': True, 'boottime_ns': [0, 1000 * 10 ** 6], 'millis': [5000, 5010]}
@@ -408,6 +612,30 @@ class ParseTest(unittest.TestCase):
                      ['--probe', 'jtag'], ['--openocd', 'openocd "unclosed'], ['--probe-addr', 'zz']):
             with self.subTest(argv=argv), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.parse(*argv)
+
+    def test_refused_with_the_mode_awake(self):
+        for argv in ([], ['--probe', 'rpc', '--alarm-s', '20'], ['--probe', 'rpc', '--observe-s', '30'],
+                     ['--probe', 'rpc', '--wake-margin-s', '5'], ['--probe', 'rpc', '--arm-ms', '20000'],
+                     ['--probe', 'rpc', '--expect-no-wake'], ['--probe', 'rpc', '--uart-wakeup', 'enabled'],
+                     ['--probe', 'rpc', '--awake-s', '0'], ['--probe', 'rpc', '--awake-s', '86401'],
+                     ['--probe', 'rpc', '--awake-s', '1.5'], ['--probe', 'rpc', '--awake-command', ''],
+                     ['--probe', 'rpc', '--awake-command', 'reset "unclosed']):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                trial.parse(['awake', '--out', 'x', *argv])
+        for argv in (['--awake-s', '30'], ['--awake-command', RESET]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.parse('--probe', 'rpc', *argv)
+
+    def test_accepted_with_the_mode_awake(self):
+        a = trial.parse(['awake', '--out', 'x', '--probe', 'rpc'])
+        self.assertEqual((a.awake_s, a.awake_command, a.alarm_s, a.observe_s, a.wake_margin_s, a.rpc_wait_s),
+                         (trial.AWAKE_S, None, None, None, None, trial.RPC_WAIT_S))
+        b = trial.parse(['awake', '--out', 'x', '--probe', 'debug', '--awake-s', '1', '--awake-command',
+                         RESET + ' --flag "a b"'])
+        self.assertEqual((b.awake_s, b.rpc_wait_s), (1, 0))
+        self.assertEqual(trial.shlex.split(b.awake_command), [RESET, '--flag', 'a b'])
+        c = self.parse()
+        self.assertEqual((c.alarm_s, c.observe_s, c.awake_s), (20, 30, None))
 
     def test_accepted(self):
         a = self.parse('--probe', 'rpc', '--arm-ms', '20000', '--alarm-s', '60', '--probe', 'debug',
@@ -486,6 +714,14 @@ class RealTargetTest(unittest.TestCase):
         r = trial.Target(router_sock=path).rpc_arm(20000, 1)
         self.assertEqual((r['armed'], r['method'], r['burst']), (True, 'eel_arm_burst', 1))
         self.assertEqual(trial.bridge_rpc.unpack_one(router.requests[0])[0], [0, 1, 'eel_arm_burst', [20000, 1]])
+
+    def test_the_awake_command_runs_with_no_shell_and_is_killed_at_its_limit(self):
+        t, out = trial.Target(), pathlib.Path(self.dir)
+        with open(out / 'o', 'w') as so, open(out / 'e', 'w') as se:
+            self.assertEqual(t.run_command([sys.executable, '-c', 'print("$HOME"); raise SystemExit(3)'], so, se, 30), 3)
+            with self.assertRaises(trial.subprocess.TimeoutExpired):
+                t.run_command([sys.executable, '-c', 'import time; time.sleep(30)'], so, se, 0.2)
+        self.assertEqual((out / 'o').read_text(), '$HOME\n')
 
     def test_the_debug_probe_uses_the_openocd_given(self):
         p = trial.Target(openocd='/usr/bin/openocd -f x.cfg').debug_probe()

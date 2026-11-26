@@ -62,7 +62,8 @@ made (`vol_down_pulsed`), started on time and returned before the backstop
 (`vol_down_on_time`), and Linux was suspended no longer than --alarm-s less
 --vol-down-margin-s (`woke_before_backstop`); one that fails ends the trial
 `wake_fail`. The adapter is asked for its `status` before the first trial,
-and a run is refused unless it answers in I/O mode with nothing held. The
+and a run is refused unless it answers in I/O mode with nothing held (an
+adapter not driven since it enumerated holds nothing, issue #95). The
 summary names the wake source, `host_timed_vol_down`, and claims no
 acceptance criterion: such a wake counts toward AC-003 (D52), but AC-003 also
 needs a valid energy window, which this script does not measure, so
@@ -198,10 +199,12 @@ def bughopper(host, a, *words, timeout=COMMAND_CAP_S):
 
 
 def adapter_ready(host, a):
-    """Refused unless the adapter answers `status` in I/O mode with no output held: asked once, before any trial."""
+    """Refused unless the adapter answers `status` in I/O mode with no output held: asked once, before any trial.
+    An adapter not driven since it enumerated (`bitbang` false, `held` null, issue #95) holds nothing."""
     r, result = bughopper(host, a, 'status')
+    undriven = bool(result) and result.get('bitbang') is False and result.get('held') is None
     if r.status != 0 or not result or result.get('ok') is not True or result.get('io_mode') is not True \
-            or result.get('held') != []:
+            or (result.get('held') != [] and not undriven):
         detail = 'timed out' if r.timed_out else json.dumps(result) if result else said(r)
         raise Refusal('bughopper-unavailable', serial=a.bughopper_serial, detail=detail[:CHARS_KEPT])
 

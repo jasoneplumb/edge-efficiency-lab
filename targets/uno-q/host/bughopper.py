@@ -32,6 +32,11 @@ Safe by construction:
   - An action that would drive the board while CBUS0 is held is refused,
     except a release, so a held forced boot is never released or carried into
     a power cycle by accident.
+  - A pin byte of 0xFF is read as an adapter whose pins have not been set as
+    outputs since it enumerated, not as four outputs held (issue #95): it is
+    what the bench's adapter read before its first drive, and no action of
+    this tool drives all four high. `status` then reports `bitbang` false and
+    `held` null, and the forced-boot check does not refuse.
   - Ctrl-C, SIGTERM or a USB error during a pulse still releases the outputs.
 
 FLASHING MODE: while CBUS0 is held, any reset or power cycle boots the board
@@ -75,6 +80,7 @@ VOL_DOWN_MS = (50, 500)     # 200 ms was measured (one key press, no reset); 500
 VOL_DOWN_DEFAULT_MS = 200
 RAW_MS = (1, 15000)         # the longest pulse tried on any output was 12 s, on CBUS1
 SETTLE_S = 0.2              # released this long before a pulse, as the scratch tool did
+UNDRIVEN = 0xFF             # the pin byte the bench adapter read before its first drive, seen once (#95)
 
 
 class Refusal(Exception):
@@ -166,6 +172,12 @@ def levels(value):
     return {LINES[i]: bool(value >> i & 1) for i in range(4)}
 
 
+def bitbang(value):
+    """Whether a pin read reads as the outputs set. 0xFF does not: the pins as inputs, pulled up, by the reading of
+    #95, which the byte alone cannot tell from all four driven high. This tool never drives all four high."""
+    return value != UNDRIVEN
+
+
 def bits(*cbus):
     return sum(1 << i for i in cbus)
 
@@ -244,18 +256,20 @@ def run(a, bench):
         before = pins(adapter)
     except AdapterError as e:
         raise Refusal('adapter-unreadable', serial=a.serial, detail=str(e))
-    result.update(eeprom_cbus=cbus, io_mode=cbus == ['IOMODE'] * 4, pins_before=before, levels_before=levels(before))
+    driven = bitbang(before)
+    result.update(eeprom_cbus=cbus, io_mode=cbus == ['IOMODE'] * 4, pins_before=before, bitbang=driven,
+                  levels_before=levels(before) if driven else None)
     if a.action == 'status':
-        return dict(result, ok=True, failure=None, detail=None, pins_after=before, levels_after=levels(before),
-                    held=held(before), asserted_ms=None, released=None,
-                    flashing_mode=None)
+        return dict(result, ok=True, failure=None, detail=None, pins_after=before,
+                    levels_after=result['levels_before'], held=held(before) if driven else None, asserted_ms=None,
+                    released=None, flashing_mode=None)
     if not result['io_mode']:
         raise Refusal('cbus-not-io-mode', serial=a.serial, eeprom_cbus=cbus)
     steps, pulse = plan(a)
     final = steps[-1][1]
     flashing = a.action == 'power-cycle' and a.into_flashing_mode
     # With CBUS0 held, only what concerns CBUS0 runs: a release, a hold, or a power cycle that means to keep it.
-    if before & bits(FORCED_BOOT) and a.action not in ('release', 'forced-boot') and not flashing:
+    if driven and before & bits(FORCED_BOOT) and a.action not in ('release', 'forced-boot') and not flashing:
         raise Refusal('forced-boot-held', serial=a.serial, pins_before=before,
                       detail='CBUS0 is held: a reset now boots into flashing mode. Run `forced-boot release` first, '
                              'or `power-cycle --into-flashing-mode` to mean it')

@@ -8,7 +8,8 @@ and fails the test on anything else. Its EEPROM is the 48 bytes `eeprom.py`
 printed, read from the committed record, so the CBUS functions the tool sees
 are the ones the bench's adapter reported. What its pins read back is made up
 from what the scratch tools printed (`pins 0xf0` released, `0xf1` with CBUS0
-held). Nothing here shows what the board does when a line is pulled low; that
+held), and with `undriven` from what the bench's adapter read before any bit
+mode on 2026-11-20 (`0xFF`, issue #95). Nothing here shows what the board does when a line is pulled low; that
 is in docs/VALIDATION.md, from the scratch tools.
 """
 import contextlib
@@ -42,10 +43,11 @@ def recorded_eeprom():
 
 
 class FakeFt230x:
-    """An FT230X at the control-transfer level. `levels` is the low nibble driven; `timeline` is (time, levels)."""
+    """An FT230X at the control-transfer level. `levels` is the low nibble driven; `timeline` is (time, levels).
+    `undriven`: no bit mode set since it enumerated, so the pins read 0xFF until the first set-bitmode (#95)."""
 
-    def __init__(self, bench, eeprom=None, start_levels=0, fail_at=None, readback=None):
-        self.bench = bench
+    def __init__(self, bench, eeprom=None, start_levels=0, fail_at=None, readback=None, undriven=False):
+        self.bench, self.undriven = bench, undriven
         self.eeprom = bytearray(recorded_eeprom() if eeprom is None else eeprom) + bytearray(128)
         self.mode, self.levels = None, start_levels
         self.timeline, self.requests = [], []
@@ -65,6 +67,8 @@ class FakeFt230x:
         self.requests.append(('in', request, value, index, length))
         if request == 0x0C:
             assert (value, index, length) == (0, 1, 1)
+            if self.undriven and self.mode is None:
+                return bytes([0xFF])
             low = self.levels if self.readback is None else self.readback
             return bytes([0xF0 | low])
         assert request == 0x90 and value == 0 and length == 2, 'only an EEPROM word read: %r' % (self.requests[-1],)
@@ -163,6 +167,54 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(r['eeprom_cbus'], ['IOMODE', 'IOMODE', 'RXLED', 'IOMODE'])
         self.assertFalse(r['io_mode'])
+
+
+class UndrivenAdapterTest(unittest.TestCase):
+    """An adapter not driven since it enumerated reads 0xFF: its pins as inputs, not four outputs held (#95)."""
+
+    def test_status_reports_no_bit_mode_and_no_held_outputs(self):
+        bench, ft = bench_with(undriven=True)
+        status, r = run(['--serial', SERIAL, 'status'], bench)
+        self.assertEqual(status, 0)
+        self.assertEqual((r['ok'], r['pins_before'], r['pins_after'], r['bitbang']), (True, 0xFF, 0xFF, False))
+        self.assertEqual((r['held'], r['levels_before'], r['levels_after']), (None, None, None))
+        self.assertEqual(ft.writes(), [])
+
+    def test_a_driven_adapter_reads_as_bit_mode(self):
+        for start, held in ((0, []), (1, ['forced_boot'])):
+            bench, ft = bench_with(start_levels=start)
+            status, r = run(['--serial', SERIAL, 'status'], bench)
+            self.assertEqual((r['bitbang'], r['held']), (True, held))
+            self.assertIsNotNone(r['levels_before'])
+
+    def test_the_bench_sequence_status_release_status(self):
+        bench, ft = bench_with(undriven=True)
+        _, first = run(['--serial', SERIAL, 'status'], bench)
+        status, rel = run(['--serial', SERIAL, 'release'], bench)
+        _, second = run(['--serial', SERIAL, 'status'], bench)
+        self.assertEqual((first['pins_before'], first['held']), (0xFF, None))
+        self.assertEqual((status, rel['ok'], rel['pins_before'], rel['bitbang'], rel['pins_after']),
+                         (0, True, 0xFF, False, 0xF0))
+        self.assertEqual((second['pins_before'], second['bitbang'], second['held']), (0xF0, True, []))
+
+    def test_no_action_is_refused_as_a_held_forced_boot(self):
+        for argv, timeline in ((['vol-down-pulse'], [0, 0b1000, 0]), (['power-cycle'], [0, 0b0100, 0]),
+                               (['raw-pulse', '--cbus', '1', '--ms', '100', '--unverified'], [0, 0b0010, 0]),
+                               (['forced-boot', 'hold'], [1]), (['release'], [0])):
+            bench, ft = bench_with(undriven=True)
+            status, r = run(['--serial', SERIAL] + argv, bench)
+            self.assertEqual((status, r['ok'], r['bitbang']), (0, True, False), argv)
+            self.assertIsNone(r['levels_before'], argv)
+            self.assertEqual([lv for _, lv in ft.timeline], timeline, argv)
+
+    def test_only_0xff_reads_as_undriven(self):
+        for start in range(0xF):
+            bench, ft = bench_with(start_levels=start)
+            status, r = run(['--serial', SERIAL, 'status'], bench)
+            self.assertTrue(r['bitbang'], hex(start))
+        bench, ft = bench_with(start_levels=0b1101)
+        status, r = run(['--serial', SERIAL, 'vol-down-pulse'], bench)
+        self.assertEqual((status, r['error']), (2, 'forced-boot-held'), 'a driven CBUS0 is still refused')
 
 
 class NamedActionTest(unittest.TestCase):

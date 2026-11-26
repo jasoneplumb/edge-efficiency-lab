@@ -191,6 +191,13 @@ class APulseThatWakes(WakeTest):
         pulse_t = host.hopper.pulse_calls()[0]['t']
         self.assertFalse([c for c in host.asks() if c['t'] < pulse_t], 'no request for the record before the pulse')
 
+    def test_an_adapter_not_driven_since_it_enumerated_holds_nothing_and_is_ready(self):
+        undriven = dict(OK_STATUS, bitbang=False, held=None, pins_before=0xFF)  # as read on the bench, issue #95
+        host = AdbBoard(hopper=Hopper(status=undriven))
+        status, summary = self.go(host, cycles=1, extra=self.wake_argv())
+        self.assertEqual((status, summary['pass']), (0, True))
+        self.assertEqual(len(host.hopper.pulse_calls()), 1)
+
     def test_the_length_and_the_margin_are_passed_and_used(self):
         host = AdbBoard()
         _, summary = self.go(host, cycles=1, extra=self.wake_argv(extra=('--vol-down-ms', '350',
@@ -310,7 +317,9 @@ class AnAdapterNotReady(WakeTest):
 
     def test_each_status_that_is_not_ready_is_a_refusal_before_any_trial(self):
         for status in (dict(OK_STATUS, ok=False), dict(OK_STATUS, io_mode=False),
-                       dict(OK_STATUS, held=['forced_boot']), {'error': 'adapter-not-found', 'serial': HOPPER}):
+                       dict(OK_STATUS, held=['forced_boot']), dict(OK_STATUS, held=None),
+                       dict(OK_STATUS, held=None, bitbang=True), dict(OK_STATUS, held=['forced_boot'], bitbang=False),
+                       {'error': 'adapter-not-found', 'serial': HOPPER}):
             with self.subTest(status=status):
                 self.setUp()
                 self.refused(Hopper(status=status, status_rc=0 if 'error' not in status else 2))

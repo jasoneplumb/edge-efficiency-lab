@@ -321,6 +321,33 @@ class RouterTest(unittest.TestCase):
                 self.assertEqual(rpc.unpack_one(r.requests[0])[0], [0, 1, 'eel_arm', [20000]])
                 os.unlink(self.path)
 
+    def test_arm_with_a_burst_calls_eel_arm_burst(self):
+        # Issue #98: the count goes to the sketch as the second parameter; -2 is its refusal of the count.
+        for code, armed, meaning in ((1, True, 'armed'), (0, False, 'busy'), (-1, False, 'out-of-range'),
+                                     (-2, False, 'burst-out-of-range')):
+            with self.subTest(code=code):
+                r = self.router([reply(code)])
+                out = rpc.arm(20000, self.path, burst=1)
+                self.assertEqual((out['armed'], out['meaning'], out['code']), (armed, meaning, code))
+                self.assertEqual((out['method'], out['burst']), ('eel_arm_burst', 1))
+                self.assertEqual(rpc.unpack_one(r.requests[0])[0], [0, 1, 'eel_arm_burst', [20000, 1]])
+                os.unlink(self.path)
+
+    def test_arm_without_a_burst_is_eel_arm_and_says_the_sketch_s_count(self):
+        self.router([reply(1)])
+        out = rpc.arm(20000, self.path)
+        self.assertEqual((out['method'], out['burst'], out['armed']), ('eel_arm', rpc.BURST, True))
+        os.unlink(self.path)
+        self.router([reply(-2)])  # eel_arm has no burst to refuse: -2 from it is not an answer it gives
+        self.assertEqual(rpc.arm(20000, self.path)['failure'], 'malformed')
+
+    def test_a_sketch_without_eel_arm_burst_fails_the_arm(self):
+        # A sketch uploaded before #98 has no eel_arm_burst; the router answers that the method is not available.
+        self.router([reply(None, [2, 'method eel_arm_burst not available'])])
+        out = rpc.arm(20000, self.path, burst=1)
+        self.assertEqual((out['armed'], out['failure'], out['code']), (False, 'remote-error', None))
+        self.assertIn('not available', out['detail'])
+
     def test_arm_refuses_an_answer_it_does_not_know(self):
         for result in (5, True, None, 'armed'):
             with self.subTest(result=result):

@@ -47,7 +47,7 @@ def good(src, **after):
 
 
 def arm_answer(code=1):
-    meaning = {1: 'armed', 0: 'busy', -1: 'out-of-range'}[code]
+    meaning = {1: 'armed', 0: 'busy', -1: 'out-of-range', -2: 'burst-out-of-range'}[code]
     return {'delay_ms': 20000, 'armed': code == 1, 'code': code, 'meaning': meaning, 'failure': None, 'detail': None}
 
 
@@ -96,9 +96,10 @@ class McuTarget(FakeTarget):
         self.events.append('rpc_state')
         return self.rpc_readings.pop(0)
 
-    def rpc_arm(self, delay_ms):
-        self.events.append('arm %d' % delay_ms)
-        return dict(self.arm_result, delay_ms=delay_ms)
+    def rpc_arm(self, delay_ms, burst=None):
+        self.events.append('arm %d' % delay_ms + ('' if burst is None else ' burst %d' % burst))
+        method = 'eel_arm' if burst is None else 'eel_arm_burst'
+        return dict(self.arm_result, method=method, delay_ms=delay_ms, burst=20 if burst is None else burst)
 
     def debug_probe(self):
         return FakeDebug(self)
@@ -275,6 +276,20 @@ class McuTrialTest(McuTrialCase):
         self.assertEqual(list(verdict['checks']), LINUX + ['slept_to_backstop'])
         self.assertEqual(target.events, ['alarm', 'alarm', 'suspend'])
 
+    def test_a_burst_asked_for_is_the_arm_s_and_is_in_the_record(self):
+        # Issue #98: --arm-burst reaches the arm, and the record says which call was made and with what count.
+        status, verdict, log, target = self.trial(ALL + ['--arm-burst', '1'])
+        self.assertEqual(status, 0)
+        self.assertIn('arm 20000 burst 1', target.events)
+        self.assertEqual((verdict['mcu']['arm']['method'], verdict['mcu']['arm']['burst']), ('eel_arm_burst', 1))
+        self.assertEqual(log[0]['options']['arm_burst'], 1)
+        self.assertEqual([r['burst'] for r in log if r['type'] == 'arm'], [1])
+        self.fresh()
+        _, verdict, log, target = self.trial(ALL)  # without it, eel_arm and the sketch's 20, as before
+        self.assertIn('arm 20000', target.events)
+        self.assertEqual((verdict['mcu']['arm']['method'], verdict['mcu']['arm']['burst']), ('eel_arm', 20))
+        self.assertIsNone(log[0]['options']['arm_burst'])
+
     def test_what_cannot_be_had_before_the_suspend_stops_the_trial(self):
         # REQ-012's rule: a probe asked for and not had fails the trial; there is no trial without it.
         cases = [
@@ -283,6 +298,11 @@ class McuTrialTest(McuTrialCase):
              'debug_probe_before'),
             ('rpc probe unanswered', dict(rpc=[reading('rpc', 0, 0, ok=False, failure='timeout')]), 'rpc_probe_before'),
             ('a second arm refused', dict(arm=arm_answer(0)), 'mcu_armed'),
+            ('a burst the sketch refuses', dict(arm=arm_answer(-2)), 'mcu_armed'),
+            ('a sketch with no eel_arm_burst', dict(arm=dict(arm_answer(1), armed=False, code=None, meaning=None,
+                                                             failure='remote-error',
+                                                             detail="[2, 'method eel_arm_burst not available']")),
+             'mcu_armed'),
             ('the attribute does not take', dict(uart_sticks=False), 'uart_wakeup_set'),
             ('no router running', dict(ttys=()), 'uart_wakeup_set'),
             ('two router ttys', dict(ttys=('ttyHS1', 'ttyHS2')), 'uart_wakeup_set'),
@@ -376,6 +396,10 @@ class ParseTest(unittest.TestCase):
                      ['--probe', 'rpc', '--arm-ms', '120001', '--alarm-s', '200'],
                      ['--probe', 'rpc', '--arm-ms', '20000', '--alarm-s', '25'],
                      ['--probe', 'rpc', '--arm-ms', '20000'],
+                     ['--probe', 'rpc', '--alarm-s', '60', '--arm-burst', '1'],
+                     ['--probe', 'rpc', '--arm-ms', '20000', '--alarm-s', '60', '--arm-burst', '0'],
+                     ['--probe', 'rpc', '--arm-ms', '20000', '--alarm-s', '60', '--arm-burst', '21'],
+                     ['--probe', 'rpc', '--arm-ms', '20000', '--alarm-s', '60', '--arm-burst', 'one'],
                      ['--wake-margin-s', '0'], ['--wake-margin-s', '20'], ['--wake-margin-s', 'nan'],
                      ['--clock-tolerance-ms', '0'], ['--clock-tolerance-ms', '-5'], ['--clock-tolerance-ms', 'inf'],
                      ['--clock-tolerance-ms', 'nan'], ['--clock-tolerance-ppm', '-1'],
@@ -389,6 +413,10 @@ class ParseTest(unittest.TestCase):
         a = self.parse('--probe', 'rpc', '--arm-ms', '20000', '--alarm-s', '60', '--probe', 'debug',
                        '--probe-addr', '0x2003a1c0', '--uart-wakeup', 'enabled', '--clock-tolerance-ms', '250')
         self.assertEqual((a.probe, a.probe_addr, a.arm_ms, a.clock_tolerance_ms), (['rpc', 'debug'], ADDR, 20000, 250))
+        self.assertIsNone(a.arm_burst)
+        for n in (1, 20):
+            self.assertEqual(self.parse('--probe', 'rpc', '--arm-ms', '20000', '--alarm-s', '60',
+                                        '--arm-burst', str(n)).arm_burst, n)
         self.assertTrue(trial.mcu_requested(a))
         b = self.parse()
         self.assertEqual((b.probe, b.arm_ms, b.uart_wakeup, b.expect_no_wake), ([], None, None, False))
@@ -417,6 +445,10 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(rpc.VARIANT_BRIDGE, 2)
         _, src = self.initializer('uno_q_wake_bridge')
         self.assertIn('ARM_MIN_MS=%d, ARM_MAX_MS=%d' % (rpc.ARM_MIN_MS, rpc.ARM_MAX_MS), src)
+        self.assertIn('BURST=%d,' % rpc.BURST, src)
+        self.assertIn('BURST_MIN=%d, BURST_MAX=%d' % (rpc.BURST_MIN, rpc.BURST_MAX), src)
+        for method in ('eel_state', 'eel_arm', 'eel_arm_burst'):
+            self.assertIn('Bridge.provide_safe("%s",' % method, src)
         self.assertNotIn('Arduino_RouterBridge', self.initializer('uno_q_wake')[1])  # REQ-011: no Bridge
 
 
@@ -446,6 +478,14 @@ class RealTargetTest(unittest.TestCase):
         r = T(router_sock=path).rpc_state()
         self.assertTrue(r['ok'], r)
         self.assertEqual((r['millis'], r['boottime_ns']), ([1234, 1234], [42, 42]))
+
+    def test_rpc_arm_passes_the_burst_to_the_socket(self):
+        path = os.path.join(self.dir, 'a.sock')
+        router = FakeRouter(path, [[trial.bridge_rpc.packb([1, 1, None, 1])]])
+        self.addCleanup(router.close)
+        r = trial.Target(router_sock=path).rpc_arm(20000, 1)
+        self.assertEqual((r['armed'], r['method'], r['burst']), (True, 'eel_arm_burst', 1))
+        self.assertEqual(trial.bridge_rpc.unpack_one(router.requests[0])[0], [0, 1, 'eel_arm_burst', [20000, 1]])
 
     def test_the_debug_probe_uses_the_openocd_given(self):
         p = trial.Target(openocd='/usr/bin/openocd -f x.cfg').debug_probe()

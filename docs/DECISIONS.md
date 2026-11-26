@@ -2277,3 +2277,33 @@ What it does not change:
   its first byte, is still not established, and nothing has run on header
   power (#57, #73). All the wakes above were on a USB-powered board with no
   fixture.
+
+## D54 — the number of wake notifications is a parameter of a third call, not a build constant (2026-11-26)
+
+Issue #98, from #72 item 4. When its countdown fires, `uno_q_wake_bridge`
+sends 20 notifications 50 ms apart over the Bridge UART, and every
+STM32-initiated wake on record was made with the 20. Which of them wakes
+Linux, and whether fewer would, is not known. To find out, a trial must be
+able to ask for fewer.
+
+**Decided: a third call, `eel_arm_burst(delay_ms, burst)`, with `burst` from 1
+to 20, and `trial.py --arm-burst N`, which needs `--arm-ms`. `eel_arm` and the
+D4 line keep sending 20.**
+
+- **Against a build constant.** A constant needs one upload per count, and
+  with it the two counts are compared across uploads and STM32 starts, not
+  trial by trial on one boot. A count chosen at the arm lets one run of
+  trials alternate them, and each trial's record says which it asked for.
+- **Against a second parameter of `eel_arm`.** Arduino_RPClite 0.3.1 refuses
+  a call whose parameters do not match the function's in number
+  (`wrapper.h`), so a second parameter would make every `eel_arm 20000`
+  already written, `trial.py`'s and the records' included, a failed call.
+  A third call leaves those as they are.
+- **The fewest bytes.** One notification is the smallest unit the router
+  takes as a message. Fewer bytes than that would be a fragment the router
+  does not parse, and whether such bytes wake Linux is a question about the
+  UART, not about the sketch; it is not asked here.
+- **What it does not say.** Nothing here has run on the board. A sketch
+  uploaded before this change has no `eel_arm_burst`; the router answers
+  that the method is not available, the arm fails and the trial stops
+  before the suspend (REQ-028), so an old upload cannot pass as the new one.

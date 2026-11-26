@@ -20,6 +20,8 @@ Options for the microcontroller (issues #55, #57), each off by default:
     --probe rpc       read it over the Bridge (the Bridge variant of the sketch)
     --arm-ms N        arm the Bridge sketch's countdown over RPC before the suspend;
                       the RTC alarm is the backstop (needs --probe rpc)
+    --arm-burst N     with --arm-ms: the countdown sends N notifications when it
+                      fires, 1 to 20, in place of the sketch's 20 (issue #98)
     --expect-no-wake  the control: Linux must sleep until the backstop
     --uart-wakeup V   set the router UART's power/wakeup for the trial, and put
                       back the value found
@@ -129,8 +131,8 @@ class Target:
     def rpc_state(self):
         return bridge_rpc.state(self.router_sock, clock=self.boottime_ns)
 
-    def rpc_arm(self, delay_ms):
-        return bridge_rpc.arm(delay_ms, self.router_sock)
+    def rpc_arm(self, delay_ms, burst=None):
+        return bridge_rpc.arm(delay_ms, self.router_sock, burst=burst)
 
     def debug_probe(self):
         return mcuprobe.DebugProbe(self.openocd, clock=self.boottime_ns)
@@ -351,7 +353,7 @@ def before_suspend(args, target, mcu, log):
     if args.uart_wakeup:
         set_uart_wakeup(args, target, mcu, log)
     if args.arm_ms is not None:
-        arm = target.rpc_arm(args.arm_ms)
+        arm = target.rpc_arm(args.arm_ms, args.arm_burst)
         mcu['arm'] = arm
         log('arm', **arm)
         if not arm['armed']:
@@ -416,7 +418,7 @@ def run(args, target):
                  usb_state=usb_state(target))
     if extras:
         start['options'] = {k: getattr(args, k) for k in ('probe', 'probe_addr', 'clock_tolerance_ms',
-                                                         'clock_tolerance_ppm', 'arm_ms', 'expect_no_wake',
+                                                         'clock_tolerance_ppm', 'arm_ms', 'arm_burst', 'expect_no_wake',
                                                          'wake_margin_s', 'uart_wakeup', 'uart_wakeup_path',
                                                          'rpc_wait_s')}
     log('start', **start)
@@ -498,6 +500,10 @@ def parse(argv):
                         'the rate measured on one unit; 0 for the fixed part alone)' % CLOCK_TOLERANCE_PPM)
     m.add_argument('--arm-ms', type=int,
                    help='arm the Bridge sketch\'s countdown over RPC this long before its wake; needs --probe rpc')
+    m.add_argument('--arm-burst', type=int,
+                   help='with --arm-ms: the notifications the countdown sends when it fires, %d to %d, through '
+                        'eel_arm_burst (default: eel_arm, which sends %d)'
+                        % (bridge_rpc.BURST_MIN, bridge_rpc.BURST_MAX, bridge_rpc.BURST))
     m.add_argument('--expect-no-wake', action='store_true',
                    help='the control: Linux must sleep until the RTC alarm, less the margin')
     m.add_argument('--wake-margin-s', type=float, default=5,
@@ -532,6 +538,12 @@ def parse(argv):
         if a.arm_ms / 1000 >= a.alarm_s - a.wake_margin_s:
             p.error('--arm-ms must fall before --alarm-s less --wake-margin-s, or a wake cannot be told '
                     'from the backstop')
+    if a.arm_burst is not None:
+        if a.arm_ms is None:
+            p.error('--arm-burst needs --arm-ms')
+        if not bridge_rpc.BURST_MIN <= a.arm_burst <= bridge_rpc.BURST_MAX:
+            p.error('--arm-burst must be from %d to %d, as the sketch accepts' % (bridge_rpc.BURST_MIN,
+                                                                                   bridge_rpc.BURST_MAX))
     if a.uart_wakeup_path and not a.uart_wakeup:
         p.error('--uart-wakeup-path needs --uart-wakeup')
     if a.rpc_wait_s is not None and 'rpc' not in a.probe:

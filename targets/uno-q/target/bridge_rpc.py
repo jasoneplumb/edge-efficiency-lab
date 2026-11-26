@@ -3,6 +3,7 @@
 
     python3 bridge_rpc.py eel_state
     python3 bridge_rpc.py eel_arm 20000
+    python3 bridge_rpc.py eel_arm_burst 20000 1
 
 The router (`arduino-router`) listens on a Unix socket and relays calls to the
 STM32 over the Bridge UART. A request is `[0, msgid, method, [params]]` and a
@@ -20,7 +21,10 @@ router or the sketch answered with an error). `ok` is true only for a reply
 whose error is nil. Exit status 0 when `ok`, 1 otherwise.
 
 `state()` and `arm()` speak to `firmware/uno_q_wake_bridge`, the Bridge
-variant of the wake sketch. They are not the independent sketch, which has no
+variant of the wake sketch. `arm()` with a burst calls `eel_arm_burst`, which
+sends that many notifications when the countdown fires, in place of the
+sketch's 20 (issue #98); a sketch uploaded before it answers that the method
+is not available, and the arm fails. They are not the independent sketch, which has no
 RPC (SPEC REQ-011). A sketch that depends on the Bridge may behave
 differently while Linux is asleep.
 
@@ -46,7 +50,10 @@ LAYOUT = 0x5EED0003
 VARIANT_BRIDGE = 2
 ARM_STATES = {0: 'idle', 1: 'counting', 2: 'firing'}
 ARM_CODES = {1: 'armed', 0: 'busy', -1: 'out-of-range'}
+ARM_BURST_CODES = {**ARM_CODES, -2: 'burst-out-of-range'}  # eel_arm_burst's; eel_arm never answers -2
 ARM_MIN_MS, ARM_MAX_MS = 1000, 120000
+BURST = 20                 # the notifications eel_arm and the D4 line send when the countdown fires
+BURST_MIN, BURST_MAX = 1, 20
 METHOD_NOT_AVAILABLE = 2  # the router's ErrCodeMethodNotAvailable (arduino-router v0.5.3, msgpackrouter/errors.go)
 
 
@@ -292,17 +299,23 @@ def unregistered(reading):
     return reading.get('failure') == 'remote-error' and isinstance(e, list) and e[:1] == [METHOD_NOT_AVAILABLE]
 
 
-def arm(delay_ms, sock=SOCK, timeout=TIMEOUT_S):
-    """Ask the Bridge sketch to start its one-shot countdown. One at a time: a second is refused as `busy`."""
-    r = call('eel_arm', [delay_ms], sock, timeout)
-    out = {'delay_ms': delay_ms, 'armed': False, 'code': None, 'meaning': None,
-           'failure': r['failure'], 'detail': r['detail']}
+def arm(delay_ms, sock=SOCK, timeout=TIMEOUT_S, burst=None):
+    """Ask the Bridge sketch to start its one-shot countdown. One at a time: a second is refused as `busy`.
+
+    With `burst`, `eel_arm_burst` is called and the countdown sends that many notifications when it fires;
+    without, `eel_arm`, which sends BURST. `burst` in the result is the count asked for either way.
+    """
+    method, params, codes = (('eel_arm', [delay_ms], ARM_CODES) if burst is None
+                             else ('eel_arm_burst', [delay_ms, burst], ARM_BURST_CODES))
+    r = call(method, params, sock, timeout)
+    out = {'method': method, 'delay_ms': delay_ms, 'burst': BURST if burst is None else burst, 'armed': False,
+           'code': None, 'meaning': None, 'failure': r['failure'], 'detail': r['detail']}
     if r['ok']:
         code = r['result']
-        if _is_int(code) and code in ARM_CODES:
-            out.update(code=code, meaning=ARM_CODES[code], armed=code == 1)
+        if _is_int(code) and code in codes:
+            out.update(code=code, meaning=codes[code], armed=code == 1)
         else:
-            out.update(failure='malformed', detail='eel_arm returned %r' % (code,))
+            out.update(failure='malformed', detail='%s returned %r' % (method, code))
     return out
 
 

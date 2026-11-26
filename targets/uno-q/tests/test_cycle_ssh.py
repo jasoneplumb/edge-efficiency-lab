@@ -712,12 +712,16 @@ class TrialOptions(CycleTest):
                 (['deep'], [], 'unrecognized arguments'),
                 (['--uart-wakeup-path', '/x'], [], '--uart-wakeup-path needs --uart-wakeup'),
                 (['--help'], [], 'trial.py'),
-                (['--wake-margin-s', '25'], [], '--wake-margin-s')):
+                (['--wake-margin-s', '25'], [], '--wake-margin-s'),
+                (['--probe', 'rpc', '--arm-ms', '20000', '--arm-burst', '0'], ['--alarm-s', '60'], '--arm-burst'),
+                (['--probe', 'rpc', '--arm-burst', '1'], ['--alarm-s', '60'], '--arm-burst needs --arm-ms')):
             message = self.refused(options, extra)
             self.assertIn(says, message, options)
             self.assertIn('trial.py', message, options)
             self.assertEqual(message.count('error: '), 1, message)  # one refusal, cycle.py's, quoting trial.py's reason
         self.assertEqual(cycle.parse(self.argv(extra=['--alarm-s', '60', '--', *MCU])).trial_options, MCU)
+        burst = ['--probe', 'rpc', '--arm-ms', '20000', '--arm-burst', '1', '--uart-wakeup', 'enabled']  # issue #98
+        self.assertEqual(cycle.parse(self.argv(extra=['--alarm-s', '60', '--', *burst])).trial_options, burst)
         self.assertEqual(cycle.parse(self.argv(extra=['--', '--expect-no-wake'])).trial_options, ['--expect-no-wake'])
 
     def test_a_refused_option_runs_nothing(self):

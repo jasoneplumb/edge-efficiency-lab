@@ -1157,3 +1157,38 @@ None of these has been run. Each needs a kernel the board does not have, or the 
 - **Proving the tests can fail (D5)**: five single mutations, one at a time: the forced-boot check made blind to `bitbang` again, `status`'s `held` and `levels_before` each computed from the byte again, `bitbang` made always true, and `cycle.py`'s readiness check made to want `held` `[]` again. Each failed the suite. A hand run, not a CI step.
 - **Reading, not shown**: that `0xFF` before any bit mode is the pins as inputs, pulled up. The pin byte alone cannot tell it from all four outputs driven high, which this tool never drives (its drives end at none or CBUS0, and pass through at most CBUS0 with CBUS2); another program driving all four would be read as not driven, and a pulse would then release them all with its first drive. Whether the FT230X's datasheet says what that byte reads before `SET_BITMODE` was not checked.
 - **NOT PERFORMED**: the change against the BugHopper or the board: a `status`, and a pulse with no `release` before it, after a replug.
+
+## A Bridge sketch that sends fewer wake notifications (issue #98, the code half)
+
+2026-11-26. **Nothing here has run on the board, and no trial was made.**
+
+- **What changed.** `firmware/uno_q_wake_bridge` has a third call,
+  `eel_arm_burst(delay_ms, burst)`. Its countdown sends `burst` notifications,
+  1 to 20, 50 ms apart, in place of the 20 that `eel_arm` and the D4 line
+  still send. It answers -2 for a count outside 1 to 20, after the delay's
+  check (SPEC REQ-027, D54). `target/bridge_rpc.py`'s `arm()` takes `burst`
+  and records the call made and the count asked for. `target/trial.py
+  --arm-burst N`, which needs `--arm-ms`, arms through it, and the trial's
+  `start` options and `mcu.arm` carry the count. `host/cycle.py` passes it
+  through after `--`, checked by `trial.py`'s own parser.
+- **Compiled, not uploaded.** `arduino-cli` 1.5.1, `arduino:zephyr` 1.1.0,
+  Arduino_RouterBridge 0.4.4 and Arduino_RPClite 0.3.1 on the bench host,
+  `--fqbn arduino:zephyr:unoq:wait_linux_boot=yes`: 93496 bytes of program
+  storage and 37388 bytes of globals, no warning shown. CI compiles nothing.
+- **Against fakes.** In `test_bridge_rpc.py`, against the fake router:
+  `eel_arm_burst` goes out as `[20000, 1]`, and each of its four codes is
+  read. A -2 from `eel_arm` is `malformed`. A router answer that the method is
+  not available, as from a sketch uploaded before this change, fails the
+  arm. In `test_trial_mcu.py`, against the fake target: the count reaches the
+  arm and the record. A refused count, or the call missing, stops the trial
+  before the suspend. Counts of 0, 21 and a word are refused, and so is
+  `--arm-burst` without `--arm-ms`. The contract test checks that the
+  sketch's `BURST`, `BURST_MIN` and `BURST_MAX` agree with `bridge_rpc.py`'s,
+  and that it registers the three calls. In `test_cycle_ssh.py`, `cycle.py`
+  passes the option through and refuses what `trial.py` refuses.
+- **Still open in #98: the trials.** Upload the sketch, then run
+  `trial.py --probe rpc --arm-ms 20000 --uart-wakeup enabled` with
+  `--arm-burst 1` and without it, alternated on one boot. Compare the
+  suspended times with the 19.41 to 19.55 s of the 20 on 2026-11-20
+  (`trials/bench-2026-11-20T2337Z/`). Whether one notification wakes Linux,
+  and how the suspended time moves, is not known.

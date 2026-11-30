@@ -59,13 +59,26 @@ verbatim captures in `tools/testdata/` contain, and
 
 ## Quality Gate
 
-**Enforced in CI** on every PR:
+**`make gate` must exit 0** before a push. It is the `ci` job: the job runs
+`make gate` and nothing else, under Python 3.9, 3.13 (the board's Debian 13)
+and the latest release (issue #108). Do not retype its commands, pipe it
+through `tail` or append `&& echo OK`; its exit status is the verdict.
 
 ```bash
-npx markdownlint-cli2   # ci job
-make -C tools test      # ci job — smoke-harness self-test + verbatim-capture parse + tools/check_ids.py
-python3 -m unittest discover -s targets/uno-q/tests   # ci job — every test_*.py for the UNO Q host and target scripts
+make gate
+# npx --yes markdownlint-cli2
+# make -C tools test      — smoke-harness self-test + verbatim-capture parse + tools/check_ids.py
+# python3 -m unittest discover -s targets/uno-q/tests   — every test_*.py for the UNO Q host and target scripts
+# python3 tools/test_pythons.py --selftest              — the multi-Python driver below can fail
 ```
+
+**`make test-pythons`** runs the UNO Q suite under each Python of the fixed
+table in `tools/test_pythons.py` (`/usr/bin/python3` 3.9.6,
+`/usr/local/bin/python3.11` to `3.15`), one JSON line per interpreter, a
+missing one `missing` and not a failure. Each run is bounded by
+`faulthandler.dump_traceback_later` (600 s, `TIMEOUT_S=`), which prints the
+hung stack: macOS has no GNU `timeout`. `PYTHONS="/a /b"` replaces the table.
+Use it instead of a hand-written loop over interpreters.
 
 **New D-, REQ- and AC- numbers** come from `python3 tools/check_ids.py --next
 D` (or `REQ`, `AC`), which reads mainline and every open PR's head; do not
@@ -77,7 +90,7 @@ a sibling that took the same number shows as a `duplicate`, renumbered by
 hand with every citation of it, and the blank line the union drops between
 two appended blocks shows as a lint error.
 
-None of the three needs a board, pyserial or pyusb. The third runs every
+None of the gate's commands needs a board, pyserial or pyusb. The unittest discover runs every
 `test_*.py` in that directory: the analyzer on synthetic records, the
 recorder's trace writing against a fake serial port, `target/suspend.py`
 against a fake `/sys/power` and a fake clock, `target/trial.py` against a

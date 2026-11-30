@@ -10,12 +10,11 @@ The repository was created from the [benchseed](https://github.com/jasoneplumb/b
 
 ## Run
 ```sh
-npx markdownlint-cli2   # documentation lint
-make -C tools test      # inherited smoke harness: self-test, then recorded ESP32 captures
-python3 -m unittest discover -s targets/uno-q/tests   # the UNO Q scripts against synthetic records and fakes
+make gate           # everything CI runs, and exactly that; it must exit 0
+make test-pythons   # the UNO Q tests under each installed Python of a fixed table
 ```
 
-All three run in CI on every pull request and need no hardware and no pyserial. Everything else in `targets/uno-q/` needs the fixture, which has not been built; [targets/uno-q/PROCEDURE.md](targets/uno-q/PROCEDURE.md) is how to build and run it. Its relative paths resolve from `targets/uno-q/`.
+`make gate` runs the documentation lint (`npx markdownlint-cli2`), the inherited smoke harness (`make -C tools test`: self-test, recorded ESP32 captures, and the D/REQ/AC number check), the UNO Q scripts against synthetic records and fakes (`python3 -m unittest discover -s targets/uno-q/tests`) and the self-test of `tools/test_pythons.py`. CI runs `make gate` on every pull request under Python 3.9, 3.13 and the latest release. None of it needs hardware or pyserial. Everything else in `targets/uno-q/` needs the fixture, which has not been built; [targets/uno-q/PROCEDURE.md](targets/uno-q/PROCEDURE.md) is how to build and run it. Its relative paths resolve from `targets/uno-q/`.
 
 Each device under test has one directory under `targets/`. A second device gets a sibling of `targets/uno-q/`.
 

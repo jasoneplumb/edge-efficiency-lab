@@ -17,11 +17,30 @@ concurrency:
 # against a fake serial port, and the target script against a fake /sys/power
 # and a fake clock. Those tests need no board and no pyserial. Nothing here
 # builds firmware, touches a board, or measures power (docs/VALIDATION.md).
+#
+# The job runs `make gate` (the top-level Makefile) and nothing else, so the
+# local gate and CI cannot drift apart (issue #108). It runs once per Python
+# of the matrix: 3.9, the oldest the lab's host scripts run on and macOS's own
+# /usr/bin/python3 (issue #59 was a hang on 3.9.6 that a single Python never
+# saw); 3.13, the Python of the board's Debian 13; and the latest release.
+# setup-python has no 3.9 build for ubuntu-latest (26.04), so 3.9 runs on
+# ubuntu-24.04, the newest runner it is built for.
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.9"
+            os: ubuntu-24.04
+          - python: "3.13"
+            os: ubuntu-latest
+          - python: "3.x"
+            os: ubuntu-latest
+    name: ci (python ${{ matrix.python }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -29,6 +48,10 @@ jobs:
         with:
           node-version: "22"
 
-      - run: npx --yes markdownlint-cli2
-      - run: make -C tools test
-      - run: python3 -m unittest discover -s targets/uno-q/tests
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - run: python3 --version
+
+      - run: make gate

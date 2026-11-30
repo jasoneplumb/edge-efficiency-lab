@@ -1,5 +1,11 @@
-pyserial>=3.5,<4
+# The bench host's Python libraries, pinned exactly (issue #115). `python3 targets/uno-q/host/bench.py venv`
+# builds them into one venv under a fixed path and checks what is installed against these lines; it refuses a
+# line that is not `name==version`. Both versions installed under /usr/bin/python3 3.9.6 and Python 3.15.2 on
+# 2026-11-30; neither has been checked against the board or the BugHopper at these exact versions.
+#
+# host/capture.py and host/console.py, for the recorder's and the BugHopper's serial ports.
+pyserial==3.5
 # host/bughopper.py only, for the BugHopper's CBUS outputs by USB control transfer (issue #77). It needs a libusb
 # it can load (on macOS, Homebrew's `libusb`). Not installed in CI: the tests stand in for it. The version the
 # scratch tools ran with on the bench was not recorded.
-pyusb>=1.2,<2
+pyusb==1.3.1

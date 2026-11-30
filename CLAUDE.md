@@ -67,7 +67,7 @@ through `tail` or append `&& echo OK`; its exit status is the verdict.
 ```bash
 make gate
 # npx --yes markdownlint-cli2
-# make -C tools test      — smoke-harness self-test + verbatim-capture parse + tools/check_ids.py
+# make -C tools test      — smoke-harness self-test + verbatim-capture parse + tools/check_ids.py + tools/testcount.py
 # python3 -m unittest discover -s targets/uno-q/tests   — every test_*.py for the UNO Q host and target scripts
 # python3 tools/test_pythons.py --selftest              — the multi-Python driver below can fail
 ```
@@ -79,6 +79,13 @@ missing one `missing` and not a failure. Each run is bounded by
 `faulthandler.dump_traceback_later` (600 s, `TIMEOUT_S=`), which prints the
 hung stack: macOS has no GNU `timeout`. `PYTHONS="/a /b"` replaces the table.
 Use it instead of a hand-written loop over interpreters.
+
+**Record a test run as PASS on a named commit, not as a count** (D57).
+From its issue #109 section on, `docs/VALIDATION.md` states no number of
+tests, and `make -C tools test` fails on one: a total goes stale with each
+rebase that brings a sibling's tests in. A count of new or changed tests
+may still be written. `make testcount` prints the tree's total and per-file
+counts as one JSON line, when one is wanted.
 
 **New D-, REQ- and AC- numbers** come from `python3 tools/check_ids.py --next
 D` (or `REQ`, `AC`), which reads mainline and every open PR's head; do not

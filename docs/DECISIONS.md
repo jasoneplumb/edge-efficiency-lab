@@ -2396,3 +2396,31 @@ clone transcripts, not measured here.
   get the same answer, and the check fails on whichever merges second.
 - **Not done here**: the same for benchseed, which has its own decisions
   file; that is a change to the template, made there.
+
+## D57 — the validation record names the commit that passed, not the number of tests (2026-11-29)
+
+Issue #109. Entries in `docs/VALIDATION.md` stated the UNO Q suite's total
+("PASS, N tests"), and the total changed on every rebase that brought a
+sibling's tests in. Sessions wrote placeholders and filled them in by hand,
+or edited the number after each rebase, and each edit cost a review and a CI
+cycle. The counts are the issue's, from an audit of clone transcripts, not
+measured here.
+
+- **From the section headed `## Test counts in this record (issue #109)`
+  on**, an entry records the suite as PASS on a named commit, or as the pull
+  request's `ci` checks, and states no total. A count of new or changed tests
+  is still written: a rebase does not change it. The entries above keep the
+  counts they had, as the append-only record they are.
+- **`tools/testcount.py --check`**, run by `make -C tools test` and so by
+  `make gate` and the `ci` job, fails on a number of tests stated after that
+  heading. A regular expression over prose: a number spelled out passes it,
+  and so would a total written as "749 new tests". It keeps the habit from
+  returning by accident; it does not prove a line true.
+- **`make testcount`** prints the total and the per-file counts for the
+  tree, as one JSON line, when one is wanted, by the same discovery as the
+  gate's `unittest discover`. A file that does not import is a refusal, not a
+  count.
+- **Not chosen**: having CI compare a count in the prose with the tree's.
+  The prose would still have to be edited after each rebase, which is the
+  cost the issue is about; the check would only make the edit mandatory.
+

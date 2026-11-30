@@ -16,6 +16,11 @@
 #
 # check_ids.py checks the repository's D-, REQ- and AC- numbers (D56): its
 # self-test plants each fault it looks for, then the real tree must pass.
+#
+# testcount.py keeps test counts out of docs/VALIDATION.md's entries from its
+# issue #109 section on (D57): its self-test plants a count and a load
+# failure, then the record must pass. `make testcount` prints the UNO Q
+# suite's count for this tree as JSON, when one is wanted.
 
 test:
 	python3 smoke.py --selftest
@@ -27,5 +32,10 @@ test:
 	out=$$(python3 smoke.py --profile no-such-profile); test $$? -eq 2 && echo "$$out" | grep -q '"error": "profile-not-found"'
 	python3 check_ids.py --selftest
 	python3 check_ids.py
+	python3 testcount.py --selftest
+	python3 testcount.py --check ../docs/VALIDATION.md
 
-.PHONY: test
+testcount:
+	@python3 testcount.py
+
+.PHONY: test testcount

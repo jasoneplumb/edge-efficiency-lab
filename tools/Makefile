@@ -27,6 +27,10 @@
 # self-test plants each one first. The firmware helper's self-test checks the
 # FQBN table and every refusal of targets/uno-q/firmware/arduino.py against a
 # fake arduino-cli (issue #110); nothing here compiles or uploads a sketch.
+# mutate.py runs a spec of single mutations in a copy of the tree, for D5's
+# "show the new test can fail" (D58). The suite is not mutated here: only its
+# self-test runs, which plants a killed, a survived, a hung and a stale
+# mutation in a scratch tree and checks the scratch tree is never written.
 
 test:
 	python3 smoke.py --selftest
@@ -43,6 +47,7 @@ test:
 	python3 scan_trials.py --selftest
 	python3 scan_trials.py
 	python3 ../targets/uno-q/firmware/arduino.py --selftest
+	python3 mutate.py --selftest
 
 testcount:
 	@python3 testcount.py

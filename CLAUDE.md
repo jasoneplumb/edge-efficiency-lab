@@ -67,7 +67,7 @@ through `tail` or append `&& echo OK`; its exit status is the verdict.
 ```bash
 make gate
 # npx --yes markdownlint-cli2
-# make -C tools test      — smoke-harness self-test + verbatim-capture parse + tools/check_ids.py + tools/testcount.py
+# make -C tools test      — smoke-harness self-test + verbatim-capture parse + tools/check_ids.py + tools/testcount.py + tools/mutate.py --selftest
 # python3 -m unittest discover -s targets/uno-q/tests   — every test_*.py for the UNO Q host and target scripts
 # python3 tools/test_pythons.py --selftest              — the multi-Python driver below can fail
 ```
@@ -86,6 +86,16 @@ tests, and `make -C tools test` fails on one: a total goes stale with each
 rebase that brings a sibling's tests in. A count of new or changed tests
 may still be written. `make testcount` prints the tree's total and per-file
 counts as one JSON line, when one is wanted.
+
+**Show a new test can fail with `tools/mutate.py`** (D5, D58), not a
+script in `/tmp` and never by editing the working tree and restoring it.
+Write the mutations as a JSON list of `{file, old, new, label}` and run
+`python3 tools/mutate.py --spec muts.json [-k PATTERN]` (or `--cmd CMD` for
+a command other than the UNO Q suite). It refuses a spec whose `old` does
+not occur exactly once, and a suite that fails unmutated, before running
+anything; it mutates a copy of the tree, one mutation at a time, prints one
+JSON line per mutation and a summary whose `record` sentence goes into
+`docs/VALIDATION.md` with what each survivor means.
 
 **New D-, REQ- and AC- numbers** come from `python3 tools/check_ids.py --next
 D` (or `REQ`, `AC`), which reads mainline and every open PR's head; do not

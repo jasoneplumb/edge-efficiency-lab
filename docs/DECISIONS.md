@@ -2424,3 +2424,44 @@ measured here.
   The prose would still have to be edited after each rebase, which is the
   cost the issue is about; the check would only make the edit mandatory.
 
+## D58 — D5's mutation checks run through `tools/mutate.py`, in a copy of the tree (2026-11-29)
+
+Issue #107. Sessions showed a new test could fail (D5) with mutation scripts
+written for the occasion and not kept, and several mutated the working tree
+and put it back from a backup; one left a mutation in `analyze.py`, one a
+half-restored file, and one crashed on its own stale list. The counts are the
+issue's, from an audit of clone transcripts, not measured here.
+
+- **`tools/mutate.py --spec FILE`** takes a JSON list of
+  `{file, old, new, label}`. Before anything is copied or run, each `old`
+  must occur exactly once in its file, which must not be under a directory
+  the copy leaves out, and each label be unique; then the
+  command must pass on an unmutated copy. A mutation is killed when the
+  command exits non-zero or does not end inside `--timeout-s` (600 s, a
+  hang being a failure the test caught; the command's whole process group
+  is killed, so a child of `make` or a shell cannot keep it running);
+  survived when it exits 0.
+- **The working tree is never written.** The tree is copied to a temporary
+  directory without `.git`, `clones/`, `node_modules/`, `logs/`, `.claude/`
+  and any `__pycache__/`, each mutation is applied to the copy and undone
+  there, and the copy is removed at the end, on a failure too. The command
+  runs with `PYTHONDONTWRITEBYTECODE`: bytecode cached by one run can hide
+  a mutation of the same length made in the same second. A command that
+  needs git does not work in the copy.
+- **Output**: one JSON line per mutation, then a summary with a `record`
+  sentence naming the command as it ran (the interpreter's path in place
+  of `python3`), the kill count and the survivors, to be put
+  into `docs/VALIDATION.md` with what each survivor means (an equivalent
+  mutant, or a missing test). Exit 0 when all are killed, 1 when one
+  survives, 2 with one refusal; a copy that cannot be made, written or
+  removed is the refusal `copy-failed`.
+- **`--selftest`** runs in `make -C tools test`: a planted scratch tree, a
+  killed, a survived, a same-length and a hung mutation, the refusals, and a
+  test inside the scratch tree that fails if the source tree is written to
+  while the command runs or if bytecode is written.
+- **Not chosen**: keeping spec files in the repository. A spec names lines of
+  code as they were at one commit and goes stale with the next change; the
+  `record` sentence and the labels are what the validation record keeps.
+  Parallel runs, and mutations generated automatically, are left out: a
+  hand-written mutation says which rule it breaks.
+

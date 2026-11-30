@@ -21,6 +21,12 @@
 # issue #109 section on (D57): its self-test plants a count and a load
 # failure, then the record must pass. `make testcount` prints the UNO Q
 # suite's count for this tree as JSON, when one is wanted.
+#
+# scan_trials.py fails on a MAC address, an SSH fingerprint or key, a
+# /Users/ path, or $UNOQ_SUDO's value in the committed trial records; its
+# self-test plants each one first. The firmware helper's self-test checks the
+# FQBN table and every refusal of targets/uno-q/firmware/arduino.py against a
+# fake arduino-cli (issue #110); nothing here compiles or uploads a sketch.
 
 test:
 	python3 smoke.py --selftest
@@ -34,6 +40,9 @@ test:
 	python3 check_ids.py
 	python3 testcount.py --selftest
 	python3 testcount.py --check ../docs/VALIDATION.md
+	python3 scan_trials.py --selftest
+	python3 scan_trials.py
+	python3 ../targets/uno-q/firmware/arduino.py --selftest
 
 testcount:
 	@python3 testcount.py

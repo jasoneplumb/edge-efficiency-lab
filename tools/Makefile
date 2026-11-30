@@ -13,6 +13,9 @@
 # passed with --board. The profiles (boards/) were removed in D26, so the last
 # test asserts what bench mode does without one — exit 2 and a structured
 # `profile-not-found`, not a traceback and not a generic exception name.
+#
+# check_ids.py checks the repository's D-, REQ- and AC- numbers (D56): its
+# self-test plants each fault it looks for, then the real tree must pass.
 
 test:
 	python3 smoke.py --selftest
@@ -22,5 +25,7 @@ test:
 	python3 smoke.py --capture testdata/s2-via-bridge-capture.txt --board adafruit_feather_esp32s2_tft --via-bridge
 	! python3 smoke.py --capture testdata/s2-bridge-silent-capture.txt --board adafruit_feather_esp32s2_tft --via-bridge
 	out=$$(python3 smoke.py --profile no-such-profile); test $$? -eq 2 && echo "$$out" | grep -q '"error": "profile-not-found"'
+	python3 check_ids.py --selftest
+	python3 check_ids.py
 
 .PHONY: test

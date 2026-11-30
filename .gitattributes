@@ -1,0 +1,11 @@
+# Append-only documents: two branches that each add an entry at the end are
+# merged by keeping both, not by a conflict (issue #106, docs/DECISIONS.md D56).
+# A union merge also keeps both versions of a line two branches changed, and
+# two `## D<n>` headings of one number; `make -C tools test` runs
+# tools/check_ids.py, which fails on the second, and markdownlint fails on the
+# blank line a union merge drops between two appended blocks. SPEC.md is not
+# here: its lines are edited in place.
+CHANGELOG.md               merge=union
+docs/VALIDATION.md         merge=union
+docs/IMPLEMENTATION_PLAN.md merge=union
+docs/DECISIONS.md          merge=union

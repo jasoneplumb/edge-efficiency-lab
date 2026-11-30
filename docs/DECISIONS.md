@@ -2356,3 +2356,43 @@ limit's own clock, which is still `time.monotonic()`. Tested against the fake
 command runner and the fake clock; the assertion was taken and released on
 the bench host once by hand. No sleep of a host has been through it and no
 run on the board.
+
+## D56 — the append-only documents merge by union, and a check guards the numbers (2026-11-29)
+
+Issue #106. Parallel PRs each add an entry at the end of `CHANGELOG.md`,
+`docs/VALIDATION.md`, `docs/IMPLEMENTATION_PLAN.md` and this file, and every
+rebase onto a mainline that had taken another's met a conflict at the same
+place, resolved by hand each time. The next D-, REQ- or AC- number was then
+found by reading the file and, when a sibling had taken it first, changed by
+hand, with the risk of missing a citation of the old number in `SPEC.md`,
+`CLAUDE.md` or the PR's text. The counts are the issue's, from an audit of
+clone transcripts, not measured here.
+
+- **`merge=union` for the four documents**, in `.gitattributes`. Two entries
+  appended at one place are both kept, ours first, with no conflict. Tried
+  in a scratch repository on 2026-11-29: a rebase of a branch that appended
+  `## D2` onto one that appended another `## D2` finished with both and no
+  conflict, and the blank line between the two blocks was lost. Its costs:
+  two branches that change the same existing line both keep their version,
+  silently; and two numbers alike merge silently. `SPEC.md` is not merged
+  this way, because its requirements are edited in place. GitHub's own
+  conflict check does not read the attribute, so a PR may still show as
+  conflicting there; a local `git rebase` resolves it.
+- **`tools/check_ids.py`**, run by `make -C tools test` and so by the `ci`
+  job, is what makes the union safe for numbered entries. It fails on a
+  number defined twice, a number missing from 1..N, a decision heading out
+  of order (requirements and acceptance criteria are grouped by topic and
+  are not), and a citation in a tracked `.md` or `.py` file of a number not
+  defined. It follows the bench practice of D26: one JSON verdict, a
+  structured refusal, and a self-test that plants each fault, a union merge
+  of two `## D<n>` headings included, before the real tree is trusted. A D
+  citation is `D` and one to three digits standing alone, so a pin name such
+  as `D4` is read as one and never dangles, being below the highest decision;
+  a part number such as `D26001` is not.
+- **`check_ids.py --next D|REQ|AC`** prints the highest number held in the
+  working tree, `origin/mainline` and each open PR's head, plus one. It
+  refuses rather than answer when `gh` or the fetch fails. It names a free
+  number, not a reserved one: two sessions asking before either opens a PR
+  get the same answer, and the check fails on whichever merges second.
+- **Not done here**: the same for benchseed, which has its own decisions
+  file; that is a change to the template, made there.

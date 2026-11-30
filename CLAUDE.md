@@ -63,9 +63,19 @@ verbatim captures in `tools/testdata/` contain, and
 
 ```bash
 npx markdownlint-cli2   # ci job
-make -C tools test      # ci job — smoke-harness self-test + verbatim-capture parse
+make -C tools test      # ci job — smoke-harness self-test + verbatim-capture parse + tools/check_ids.py
 python3 -m unittest discover -s targets/uno-q/tests   # ci job — every test_*.py for the UNO Q host and target scripts
 ```
+
+**New D-, REQ- and AC- numbers** come from `python3 tools/check_ids.py --next
+D` (or `REQ`, `AC`), which reads mainline and every open PR's head; do not
+take the next number by reading the file. `CHANGELOG.md`, `docs/VALIDATION.md`,
+`docs/IMPLEMENTATION_PLAN.md` and `docs/DECISIONS.md` merge with
+`merge=union` (`.gitattributes`, D56), so a rebase that keeps two entries does
+not conflict. After one, run `make -C tools test` and `npx markdownlint-cli2`:
+a sibling that took the same number shows as a `duplicate`, renumbered by
+hand with every citation of it, and the blank line the union drops between
+two appended blocks shows as a lint error.
 
 None of the three needs a board, pyserial or pyusb. The third runs every
 `test_*.py` in that directory: the analyzer on synthetic records, the

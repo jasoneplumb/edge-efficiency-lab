@@ -1291,3 +1291,14 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **No low-resistance link between VOL_DOWN and PM_RESIN_N.** Unpowered, exactly two JCTL pins had continuity to ground, the 1st and 4th of one row. That fits schematic pins 1 and 7 and fixes the pin-1 end, so the mirrored orientation is ruled out. No other JCTL pin did. Between JCTL pin 3 (`VOLUME_DOWN_N`) and pin 8 (`PM_RESIN_N`), resistance read OL in both polarities. This fits R708 not being fitted (the red stroke on the PM4125 sheet). It agrees with the BugHopper's 200 ms VOL_DOWN pulse of 2026-11-18, which gave a key press and no reset (above).
 - **Not established**: that the pin taken as the JANALOG 5 V pin is schematic pin 5. It was identified by position, the 5th from the BOOT end, between a 3.3 V pin and a GND. Also not established: pin 9 at 1.8 V with the board awake, which completes JCTL's pin identity and is still a gate in #7. Not examined: the VBUS back-drive switch (`VBUS_POWER_SWITCH_DISABLE_N`, JCTL pin 10), and whether a header supply reaches VBUS through it.
 - **Superseded open items**: "Bench (#18)" in "Open after this check" above is done. The JCTL pin-1 end is settled by the ground pattern; pin 9's voltage is not.
+
+## `unoq-ssh.sh` gives its adb calls no stdin (issue #120)
+
+2026-12-02 UTC. Changed: `targets/uno-q/host/unoq-ssh.sh` and `targets/uno-q/tests/test_unoq_ssh.py`, on `820be97`. Host tooling only; **no board, adb, ssh or USB device was touched**. Seen on the bench the same day: with `UNOQ_HOST` unset, `bench.py sudo` failed with `sudo: no password was provided`, because the `adb shell` that reads the board's address read the password `bench.py` had written on the script's stdin.
+
+- **Fix**: both adb calls in the script (`shell 'ip -4 -o addr show wlan0'` and `get-serialno`) read `/dev/null`.
+- **Test**: the stand-in `adb` reads its stdin as `adb shell` does, and a stand-in `ssh` command `stdin-probe` writes down what it was given. With `UNOQ_HOST` unset, with and without `UNOQ_SERIAL`, the bytes fed to the script reach the stand-in `ssh` whole.
+- **Proving it can fail (D5)**: `tools/mutate.py -k test_unoq_ssh`, two mutations, each removing one `</dev/null`: 2 of 2 killed. The stand-in reads stdin the way the real `adb shell` is described to; that a real `adb` consumes it is the bench observation above, not re-run here.
+- **Checked for the same exposure**: `host/cycle.py` runs every command through `Host.run`, which gives the child `subprocess.DEVNULL` when it has nothing to send, and its `adb` and `ssh` calls with a password send it deliberately; `host/concmd.py` runs no adb or ssh. Neither changed.
+- **`make gate`**: **PASS**, exit 0, on this branch; the `ci` checks of its pull request are the record of the matrix.
+- **NOT PERFORMED (hardware)**: `bench.py sudo --via ssh` with `UNOQ_HOST` unset, on the board.

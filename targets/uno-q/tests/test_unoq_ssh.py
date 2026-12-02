@@ -36,6 +36,7 @@ FAKE_ADB = r'''#!%(python)s
 import json, os, sys
 state = %(state)r
 args = sys.argv[1:]
+sys.stdin.read()  # as `adb shell` does: whatever the caller left on stdin is gone after this (issue #120)
 with open(os.path.join(state, 'adb-calls'), 'a') as f:
     f.write(json.dumps(args) + '\n')
 try:
@@ -71,7 +72,10 @@ with open(os.path.join(state, 'ssh-calls'), 'a') as f:
 command = ' '.join(words)
 if os.environ.get('EEL_STAND_IN_SSH_WARNS'):  # a line of the client's own on stderr, as a real ssh may write one
     sys.stderr.write("Warning: Permanently added 'unoq-made-up' (ED25519) to the list of known hosts.\n")
-if command == 'echo "$SSH_CONNECTION"':
+if command == 'stdin-probe':  # writes down the stdin it was given (issue #120)
+    with open(os.path.join(state, 'ssh-stdin'), 'w') as f:
+        f.write(sys.stdin.read())
+elif command == 'echo "$SSH_CONNECTION"':
     print('192.0.2.10 50000 %%s 22' %% destination.partition('@')[2])
 elif command.startswith('sudo '):
     if sys.stdin.read() != %(password)r + '\n':
@@ -169,6 +173,19 @@ class TheAddressReadOverAdb(ScriptTest):
         self.assertEqual((status, err, self.reached()), (0, '', ('arduino@' + BOARD, 'unoq-default')))
         self.assertEqual(self.remembered(), {'default': '%s\n%s\n' % (BOARD, S)})
         self.assertEqual(self.calls('adb'), [['shell', 'ip -4 -o addr show wlan0'], ['get-serialno']])
+
+    def test_the_callers_stdin_reaches_ssh_whole_whatever_adb_reads(self):
+        # bench.py's sudo step writes the password on stdin for `sudo -S` (issue #120).
+        for serial in ({}, {'UNOQ_SERIAL': S}):
+            with self.subTest(**serial):
+                self.board_on_usb()
+                p = subprocess.run(['/bin/sh', str(SCRIPT), 'stdin-probe'], env={**self.env, **serial},
+                                   input='made-up-password\n', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   universal_newlines=True, timeout=60)
+                self.assertEqual((p.returncode, p.stderr), (0, ''))
+                self.assertGreaterEqual(len(self.calls('adb')), 1)  # the lookup did run
+                self.assertEqual((self.d / 'ssh-stdin').read_text(), 'made-up-password\n')
+                (self.d / 'adb-calls').unlink()
 
     def test_with_a_serial_that_board_is_asked_and_it_is_remembered_under_the_serial(self):
         self.board_on_usb()

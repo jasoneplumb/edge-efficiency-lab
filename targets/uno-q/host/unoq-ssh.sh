@@ -54,11 +54,12 @@ entry() {
 
 host=${UNOQ_HOST:-} from='' why=''
 if [ -z "$host" ] && command -v adb >/dev/null 2>&1; then
-    host=$(adb ${UNOQ_SERIAL:+-s "$UNOQ_SERIAL"} shell 'ip -4 -o addr show wlan0' 2>/dev/null |
+    # Every adb call here gets no stdin: `adb shell` reads ours, and ssh below must receive it whole (issue #120).
+    host=$(adb ${UNOQ_SERIAL:+-s "$UNOQ_SERIAL"} shell 'ip -4 -o addr show wlan0' 2>/dev/null </dev/null |
         awk '{ split($4, a, "/"); print a[1]; exit }')
     if [ -n "$host" ]; then
         # Without -s adb answers only when one device is attached, so the serial it names is the board just read.
-        from=${UNOQ_SERIAL:-$(adb get-serialno 2>/dev/null | awk 'NF == 1 && $1 != "unknown" { s = $1 } END { if (NR == 1) print s }')}
+        from=${UNOQ_SERIAL:-$(adb get-serialno 2>/dev/null </dev/null | awk 'NF == 1 && $1 != "unknown" { s = $1 } END { if (NR == 1) print s }')}
         mkdir -p "$dir"
         printf '%s\n' "$host" ${from:+"$from"} > "$cache"
     fi

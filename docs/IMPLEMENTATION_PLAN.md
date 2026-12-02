@@ -51,7 +51,7 @@ In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
 1. **Phase 1: host-side correctness.** No hardware. Each change is a diff against the import. Nothing is open in it.
 2. **Phase 2: bring-up.** Each step is measured before the next depends on it.
    - With a DMM, before anything is connected: identify the physical JCTL pin for VOL_DOWN in mating orientation (a gate in #7).
-   - With a DMM on the unpowered board: which net the 5 V header pin is on, and that VOL_DOWN is not tied to the PMIC reset input (#18).
+   - With a DMM on the unpowered board: which net the 5 V header pin is on, and that VOL_DOWN is not tied to the PMIC reset input (#18): done 2026-12-02. The pin is on `5V_SYS` (schematic set A), and pins 3 and 8 of JCTL read open both ways. The ground pattern (1st and 4th of one row) fixed JCTL's pin-1 end; pin 9's 1.8 V with the board awake is still #7's.
    - Add the bus-sense row to the wiring list (#19): done 2026-11-20; the module's pin name for it, and whether the module joins it to IN− on its own board, are checked against the module at the fixture build (#7).
    - Build the fixture and calibrate the INA228 (#7).
    - Bring up the Pico 2 recorder and measure its timing (#8).

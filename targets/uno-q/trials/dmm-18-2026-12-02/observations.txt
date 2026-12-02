@@ -1,0 +1,25 @@
+Issue #18: two DMM checks on the unpowered UNO Q, 2026-12-02 UTC (about 03:20 to 05:50). Readings reported by the operator, one
+at a time, to a session guiding the steps; the session wrote them down here. Unit 2707241677, image 20251127-441.
+
+== Setup
+Board remounted read-only over SSH before power was removed: `sync`, then `echo u > /proc/sysrq-trigger` as root;
+findmnt after: / ro,relatime   /home/arduino ro,relatime   /boot/efi ro,relatime
+USB-C cable unplugged at the host end and left in the board; a USB breakout on its free end
+(wires: red VBUS, black GND, white, green). BugHopper's USB unplugged and the BugHopper removed from JCTL.
+Nothing else connected. Instrument: Klein Tools MM400.
+PCB markings: SKU ABX00162 ABX00173 / 2025/09/17 / 2604.15-1
+
+== Breakout ground
+black wire to a JANALOG GND pin: continuity, beep
+
+== 1. JANALOG 5 V pin (5th position from the BOOT end, between a 3.3 V pin and a GND) against VBUS (breakout red)
+continuity / ohms, VBUS to JANALOG 5 V:          no beep, OL
+diode test, red probe VBUS, black JANALOG 5 V:  0.1865
+diode test, red probe JANALOG 5 V, black VBUS:  2.988 (steady; did not creep)
+(A first continuity check, before the red wire was named as VBUS, also gave no beep.)
+
+== 2. JCTL, pins identified by continuity to ground (breakout black)
+exactly two JCTL pins beeped to ground: the 1st and 4th of one row (taken as schematic pins 1 and 7, which fixes the pin-1 end)
+no other JCTL pin beeped to ground, candidate pins 3 and 8 included
+ohms, JCTL pin 3 (VOLUME_DOWN_N, candidate) to pin 8 (PM_RESIN_N, candidate):  OL
+ohms, same, probes swapped:                                                   OL

@@ -34,7 +34,7 @@ an hour passed the default clock tolerance; a trial whose unit ended with no
 verdict was reported at once (#81); even a 0.17 s suspend lost the USB port
 (#27); and the bench host's sleep went unseen by `cycle.py`'s clock (#100).
 `cycle.py` now holds `caffeinate -i` itself on macOS and ends a trial the host
-slept through as `host_slept`; that has run against fakes only. The records are in `targets/uno-q/trials/` and the
+slept through as `host_slept`; that has run against fakes only. On 2026-12-02, with a DMM on the unpowered board, the 5 V header pin was on `5V_SYS` behind the USB VBUS diode, not on VBUS, and VOL_DOWN had no link to the PMIC's reset input (#18). The records are in `targets/uno-q/trials/` and the
 account in `docs/VALIDATION.md`. Never write a power, timing or wake figure into this repository without the
 trace that produced it, and label datasheet, upstream and default values as
 candidates.

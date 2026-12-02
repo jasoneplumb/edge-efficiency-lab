@@ -7,6 +7,7 @@ All notable changes to this project are recorded here.
 Inception, 2026-11-15. The repository is created from the benchseed template and re-identified as the Edge Efficiency Lab (created as `edge-power-lab` and renamed the same day). No release has been made, and nothing has been measured.
 
 ### Added
+- `targets/uno-q/trials/dmm-18-2026-12-02/` and its `docs/VALIDATION.md` entry: #18's two DMM checks on the unpowered board (Klein Tools MM400). The JANALOG 5 V pin is on `5V_SYS` (schematic set A): 0.1865 V diode drop from VBUS, open in reverse. JCTL pins 3 (VOL_DOWN) and 8 (PM_RESIN_N) read open in both polarities, so no reset link, consistent with R708 unfitted. The ground pattern fixed JCTL's pin-1 end (#18)
 - `targets/uno-q/`: the UNO Q Power Lab archive, revision 0.1 (2026-11-14), imported verbatim, 10 files. The archive's `README.md` is `targets/uno-q/PROCEDURE.md`; nothing else is renamed and nothing is edited (#1)
 - The analyzer's three synthetic tests run in the `ci` job
 - `docs/VALIDATION.md`: the archive's cited facts checked against their sources, each quoted with its revision, hash and the date read, and the wiring CSV compared with the SVG and the procedure row by row. Nothing under `targets/uno-q/` is changed (#6)

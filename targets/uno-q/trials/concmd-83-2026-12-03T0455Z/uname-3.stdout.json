@@ -1,0 +1,1 @@
+{"type": "command_end", "outcome": "timed_out", "phase": "login", "detail": "no answer in 10 s", "exit_status": null, "output": null, "logged_in": null, "logged_out": true, "interrupt_sent": false, "cleanup": null, "ok": false, "lines": 28, "withheld_lines": 1, "sent": 4, "host_monotonic_ns": 304452364744498}

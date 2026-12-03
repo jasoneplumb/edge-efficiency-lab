@@ -1,0 +1,4 @@
+{"type": "start", "adapter_serial": "DP040T7C", "device": "/dev/cu.usbserial-DP040T7C", "baud": 115200, "wall_utc": "2026-12-03T04:56:30Z", "hostname": "uno-q", "user": "arduino", "command": "uname -a", "nonce": "fefc82aeb89b8b62", "timeout_s": 30, "prompt_timeout_s": 10, "host_monotonic_ns": 304361896747641}
+{"type": "sent", "text": "", "via": "wake", "host_monotonic_ns": 304362101415544}
+{"type": "line", "text": null, "withheld": true, "partial": true, "host_monotonic_ns": 304372306139159}
+{"type": "command_end", "outcome": "timed_out", "phase": "prompt", "detail": "no answer in 10 s", "exit_status": null, "output": null, "logged_in": false, "logged_out": null, "interrupt_sent": false, "cleanup": null, "ok": false, "lines": 1, "withheld_lines": 1, "sent": 1, "host_monotonic_ns": 304372306504732}

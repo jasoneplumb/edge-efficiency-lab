@@ -1409,3 +1409,22 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **The analyzer on a raw-code trace.** `analyze.py` on `sensor-pulldown.ndjson`: `sample_values` `raw_codes`, 6001 samples, coverage 0.9996, no gap or error record, capture ended `quit`. With no load on the sensor its energy, -1.2e-05 J, is an integral of noise around zero, not a measurement. An earlier trace whose samples carry `p` still analyzes from them (`sample_values` `recorder`).
 - **Tests and mutations.** `test_raw_values.py` is new (the conversion, offset and gain, a negative code, a window integrated from codes, a restarted recorder, old samples, and the refusals); `test_recorder_modes.py` checks that a sample carries only its codes and counters and that the analyzer's values from them are the script's arithmetic. `tools/mutate.py`: 10 of 10 single mutations killed (the conversion's three constants and its order, the start record that governs a sample, the refusal, the `sample_values` label, the saturation flag and `bus_lsb_v` in `main.py`). `make gate`: PASS on the pull request's head commit; its `ci` checks are the record.
 - **NOT PERFORMED.** A load on the sensor; the inputs wired to the UNO Q through their 100 kΩ pull-downs; a scope on the period; a run longer than 60 s; a Pico W or a Pico 2. Whether the period holds with the inputs driven by real signals at their real rates is not shown.
+
+## #8: how fast the Feather RP2040 samples as the INA228's conversions are shortened (2026-12-03)
+
+2026-12-03, about 20:44 to 20:52 UTC. The Feather RP2040 under MicroPython v1.29.0 after D66, the INA228 at `0x40` with no load, its inputs pulled down, the UNO Q not connected. Six one-off copies of `main.py`, each with a 1 ms requested period (so the loop runs as fast as it can) and both conversion times at one setting, no averaging; 20 s each. Records: `targets/uno-q/trials/feather-conversion-times-8-2026-12-03T2044Z/` and its `README.txt`.
+
+| Bus and shunt conversion, each (datasheet) | Rate | Period, median (5th to 95th percentile) | Trigger to conversion end, median | Conversion end to next trigger, median | Shunt code, standard deviation |
+| --- | --- | --- | --- | --- | --- |
+| 1052 µs (code 5) | 122 Hz | 8.17 ms (8.03 to 8.33) | 3.29 ms | 4.88 ms | 6.2 LSB |
+| 540 µs (code 4) | 133 Hz | 7.56 ms (7.04 to 7.72) | 2.71 ms | 4.87 ms | 8.7 LSB |
+| 280 µs (code 3) | 142 Hz | 7.04 ms (6.90 to 7.18) | 2.16 ms | 4.87 ms | 12.3 LSB |
+| 150 µs (code 2) | 155 Hz | 6.42 ms (6.29 to 6.56) | 1.56 ms | 4.85 ms | 17.5 LSB |
+| 84 µs (code 1) | 155 Hz | 6.42 ms (6.29 to 6.57) | 1.56 ms | 4.85 ms | 25.6 LSB |
+| 50 µs (code 0) | 156 Hz | 6.41 ms (6.28 to 6.55) | 1.56 ms | 4.85 ms | 28.4 LSB |
+
+- **The fastest is about 155 samples a second, a 6.4 ms period**, reached at 150 µs and not improved by 84 or 50 µs. No `acq_error` at any setting.
+- **The loop, not the sensor, sets it.** From a conversion's end to the next trigger took a median 4.85 to 4.88 ms at every setting: printing the record, polling the inputs and stdin, and the clock. From trigger to conversion end stopped falling at 1.56 ms below 150 µs: the I²C transactions and `main.py`'s 100 µs polling steps, not the conversions.
+- **Shorter conversions are noisier.** The shunt code's spread rose from 6.2 LSB at 1052 µs to 28.4 LSB at 50 µs; at 15 mΩ nominal one LSB is about 21 µA, so about 0.13 mA to 0.59 mA. With nothing on the sensor's inputs these are candidates, not a noise figure for the fixture (#7).
+- **The 10 ms period at 1052 µs has margin.** Free-running at main.py's own conversion time the loop took a median 8.17 ms (122 Hz).
+- **NOT PERFORMED.** A load or a supply on the sensor; averaging; a scope on the period; the inputs wired; a period chosen below 10 ms and run as `main.py` would run it. No change to `main.py` is made here: which conversion time and period the lab uses stays #8's.

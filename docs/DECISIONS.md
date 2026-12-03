@@ -2647,3 +2647,25 @@ on the issue. Nothing here has run on a board.
   `/proc/sysrq-trigger`, which `kernel.sysrq` does not gate. A break on the
   console now leaves the next character to the getty or shell as typed input.
   A reflash removes the file, as it removes D64's.
+
+## D66 — the recorder sends raw codes; the host computes volts, amperes and watts (#8) (2026-12-03)
+
+- **Decision (operator, 2026-12-03).** A `sample` record carries the INA228's
+  codes (`raw_s`, `raw_b`) and its counters, and no `v`, `i` or `p`. The
+  `start` record adds `bus_lsb_v`, so that every constant the conversion needs
+  is in the trace. `host/analyze.py` computes the values for each sample with
+  the constants of the last `start` record before it in file order, and refuses
+  a sample in the window that has none (`sample-constants-missing`).
+- **Why.** On the Feather RP2040, which has no floating-point unit, turning one
+  float into text took about 2.2 ms; the three in each sample took most of the
+  10 ms period, and the recorder kept about 59 % of its samples (#8). Formatting
+  the record by hand instead of `json.dumps` alone did not help (5.78 ms against
+  5.74 ms): the floats were the cost. A sample of integers only, formatted by
+  hand, took 0.29 ms to build. The sample record is formatted by hand as well,
+  about 0.9 ms less than `json.dumps` for the same fields.
+- **Old traces.** A sample that carries `p` is used as it is, so the traces
+  from before this decision analyze as they did. The verdict's `sample_values`
+  says which kind a window used.
+- **Not decided here.** The bus LSB, 195.3125 µV, is the datasheet's and a
+  candidate, as the shunt LSB is. The recorder's inputs must not float for the
+  period to hold (#137).

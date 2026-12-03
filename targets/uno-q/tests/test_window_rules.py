@@ -406,10 +406,10 @@ class CommandLine(unittest.TestCase):
 
     def test_a_record_the_analyzer_cannot_use_is_refused_and_not_a_traceback(self):
         d = self.trace()
-        del d[150]['p']
+        del d[150]['seq']  # not `p`: a sample without its values is converted from its codes or refused (D66)
         self.write(d)
         status, why = self.run_main()
-        self.assertEqual((status, why), (2, dict(error='internal-error', detail="KeyError: 'p'")))
+        self.assertEqual((status, why), (2, dict(error='internal-error', detail="KeyError: 'seq'")))
 
     def run_script(self, start='sleep', end='awake'):
         return subprocess.run([sys.executable, str(pathlib.Path(analyze.__file__)), str(self.path),

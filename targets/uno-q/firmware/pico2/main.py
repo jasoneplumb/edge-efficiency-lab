@@ -11,6 +11,7 @@ ADDR = 0x40
 PERIOD_US = 10000
 SHUNT_OHM = 0.015  # NOMINAL, from the module's R015 marking (issue #119); replace with the measured value after #7
 SHUNT_LSB_V = 0.0000003125  # ADCRANGE = 0 (CONFIG 0x0000): +-163.84 mV full scale, 312.5 nV per shunt LSB. Datasheet value, a candidate
+BUS_LSB_V = 0.0001953125  # VBUS, 195.3125 uV per LSB. Datasheet value, a candidate
 SHUNT_OVER = 524000  # |raw_s| at or above this is flagged saturated: 20-bit full scale is -524288..524287, either sign
 OFFSET_V = 0.0  # replace after zero-current calibration
 GAIN = 1.0
@@ -60,6 +61,10 @@ def now():
     last_tick = t
     return clock
 
+# The sample record, formatted by hand: it is emitted 100 times a second and json.dumps costs about 1 ms more (#8).
+SAMPLE = ('{"type": "sample", "t_us": %d, "seq": %d, "raw_s": %d, "raw_b": %d, "missed": %d, "errors": %d, '
+          '"saturated": %s, "conversion_start_us": %d}')
+
 def emit(kind, **kwargs):
     kwargs['type'] = kind
     kwargs['t_us'] = now()
@@ -88,7 +93,7 @@ wake_off = None
 BOARD = dict(board=UNAME.machine, micropython=UNAME.version, pin_map=PINS['pin_map'],
              pins={k: PINS[k] for k in ('arm', 'external', 'heartbeat', 'wake', 'boot')},
              i2c=dict(zip(('bus', 'sda', 'scl'), PINS['i2c'])))  # every trace names the recorder and the pins it used
-if SENSOR: emit('start', sensor=True, shunt_ohm=SHUNT_OHM, shunt_lsb_v=SHUNT_LSB_V, period_us=PERIOD_US, offset_v=OFFSET_V, gain=GAIN, levels=prev, **BOARD)
+if SENSOR: emit('start', sensor=True, shunt_ohm=SHUNT_OHM, shunt_lsb_v=SHUNT_LSB_V, bus_lsb_v=BUS_LSB_V, period_us=PERIOD_US, offset_v=OFFSET_V, gain=GAIN, levels=prev, **BOARD)
 else: emit('start', sensor=False, levels=prev, **BOARD)  # no calibration constant: nothing they describe is fitted
 next_sample = now()
 while True:
@@ -148,11 +153,9 @@ while True:
             time.sleep_us(100)
         # Single-shot registers stay fixed until next trigger.
         raw_s = signed20(rd(0x04, 3)); raw_b = rd(0x05, 3) >> 4
-        v = raw_b * 0.0001953125
-        i = (raw_s * SHUNT_LSB_V - OFFSET_V) / SHUNT_OHM * GAIN
-        emit('sample', seq=seq, v=v, i=i, p=v*i, raw_s=raw_s, raw_b=raw_b,
-             missed=missed, errors=errors, saturated=abs(raw_s)>=SHUNT_OVER,
-             conversion_start_us=start)
+        # Raw codes only (D66): one float turned into text costs about 2.2 ms on an RP2040, three of them most of the
+        # 10 ms period (#8). The host computes volts, amperes and watts from these codes and the start record's constants.
+        print(SAMPLE % (now(), seq, raw_s, raw_b, missed, errors, 'true' if abs(raw_s) >= SHUNT_OVER else 'false', start))
     except Exception as e:
         errors += 1; emit('acq_error', seq=seq, error=str(e))
     seq += 1

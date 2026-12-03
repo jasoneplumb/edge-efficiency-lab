@@ -1,0 +1,71 @@
+{
+ "trace": "targets/uno-q/trials/feather-raw-samples-8-2026-12-03T1731Z/sensor-pulldown.ndjson",
+ "types": {
+  "parse_error": 2,
+  "start": 1,
+  "sample": 6479,
+  "mark": 2,
+  "capture_end": 1
+ },
+ "start": {
+  "bus_lsb_v": 0.0001953125,
+  "pins": {
+   "external": 7,
+   "arm": 6,
+   "heartbeat": 8,
+   "boot": 10,
+   "wake": 9
+  },
+  "period_us": 10000,
+  "offset_v": 0.0,
+  "type": "start",
+  "t_us": 12155,
+  "board": "Adafruit Feather RP2040 with RP2040",
+  "shunt_ohm": 0.015,
+  "i2c": {
+   "bus": 1,
+   "scl": 3,
+   "sda": 2
+  },
+  "micropython": "v1.29.0 on 2026-08-24 (GNU 16.1.0 MinSizeRel)",
+  "shunt_lsb_v": 3.125e-07,
+  "levels": {
+   "heartbeat": 0,
+   "wake": 0,
+   "boot": 0
+  },
+  "gain": 1.0,
+  "sensor": true,
+  "pin_map": "feather-rp2040"
+ },
+ "window_s": 60.018279,
+ "samples": 6001,
+ "expected_at_10ms": 6001,
+ "seq_span": 6001,
+ "missed_in_window": 0,
+ "errors_in_window": 0,
+ "acq_errors": 0,
+ "period_us": {
+  "mean": 9999.280833333334,
+  "median": 10014.0,
+  "stdev": 367.9894930102927,
+  "min": 7972,
+  "p05": 9762,
+  "p95": 10199,
+  "max": 15853
+ },
+ "sample_to_conversion_end_us": {
+  "median": 3253,
+  "max": 7835
+ },
+ "shunt_raw": {
+  "min": -26,
+  "max": 18,
+  "mean": -3.5667388768538575
+ },
+ "raw_b": {
+  "min": 0,
+  "max": 61
+ },
+ "saturated": 0
+}

@@ -8,6 +8,7 @@ or a refusal, which has an `error` field and no verdict's field, exit status 2 (
 import argparse,json,statistics,math,sys
 
 OPERATOR=('quit','stdin_closed','interrupted')
+CONSTANTS=('shunt_ohm','shunt_lsb_v','bus_lsb_v','offset_v','gain')  # what a start record carries to turn a sample's codes into values (D66)
 
 class Refusal(Exception):
     """An analysis that is not made. `why` is what main() prints: `error` names the rule, the rest is what broke it."""
@@ -38,9 +39,29 @@ def cut_line(records):
     i=len(records)-2
     if i>=0 and ending(records,0)[0] in OPERATOR and records[i].get('type')=='parse_error' and records[i].get('cut') is True: return i
 
+def valued(records,start,end):
+    """The records, each sample with `v`, `i` and `p`, and how they were had (D66). A sample that carries `p` (a recorder
+    before D66) is used as it is. One with only its raw codes is converted with the constants of the last start record
+    before it in file order: a restarted recorder may have restarted with others. A sample in the window with no such
+    start record is refused, never converted with constants from elsewhere."""
+    out=[]; consts=None; how=set()
+    for r in records:
+        if r.get('type')=='start': consts=r if all(k in r for k in CONSTANTS) else None
+        if r.get('type')!='sample' or 'p' in r:
+            if r.get('type')=='sample' and start<=r['t_us']<=end: how.add('recorder')
+            out.append(r); continue
+        if consts is None:
+            if start<=r['t_us']<=end: raise Refusal('sample-constants-missing',t_us=r['t_us'],seq=r.get('seq'))
+            out.append(r); continue
+        v=r['raw_b']*consts['bus_lsb_v']; i=(r['raw_s']*consts['shunt_lsb_v']-consts['offset_v'])/consts['shunt_ohm']*consts['gain']
+        out.append(dict(r,v=v,i=i,p=v*i))
+        if start<=r['t_us']<=end: how.add('raw_codes')
+    return out,('+'.join(sorted(how)) or None)
+
 def report(records,start,end,whole=False):
     """whole: the records are a whole trace file, so its last record says how the capture ended."""
     if end<=start: raise Refusal('window-not-positive',start_us=start,end_us=end)
+    records,values=valued(records,start,end)
     samples=[r for r in records if r.get('type')=='sample' and start<=r['t_us']<=end]
     if len(samples)==1: raise Refusal('too-few-samples',samples=1)
     measured=bool(samples)  # none: the recorder ran without its sensor, or took no sample here. Continuity only, and no energy field has a number.
@@ -63,7 +84,7 @@ def report(records,start,end,whole=False):
     valid=measured and covered/duration>=.98 and gaps==0 and bad==0 and not lost and not any(r.get('saturated') for r in samples)
     r={'duration_s':duration,'covered_s':covered,'coverage_fraction':covered/duration,
             'samples':len(samples),'saturated_samples':sum(1 for s in samples if s.get('saturated')),'gap_intervals':gaps,'error_records':bad,'valid_energy':valid,
-            'energy_measured':measured,'valid_continuity':unseen==0 and not lost,
+            'energy_measured':measured,'sample_values':values,'valid_continuity':unseen==0 and not lost,
             'energy_j_covered_only':energy if measured else None,'mean_w_covered':energy/covered if covered else None,
             'median_w':statistics.median(r['p'] for r in samples) if measured else None,
             'min_v':min((r['v'] for r in samples),default=None),'max_i':max((r['i'] for r in samples),default=None),

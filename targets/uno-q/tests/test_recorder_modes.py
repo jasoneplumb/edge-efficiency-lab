@@ -29,7 +29,7 @@ from unittest import mock
 HERE = pathlib.Path(__file__).resolve().parent
 MAIN = HERE.parent / 'firmware' / 'pico2' / 'main.py'
 sys.path.insert(0, str(HERE.parent / 'host'))
-from analyze import mark, report
+from analyze import mark, report, valued
 
 ON, OFF = '\nSENSOR = True ', '\nSENSOR = False '
 ARM, EXTERNAL, HEARTBEAT, WAKE, BOOT = 14, 15, 16, 17, 18
@@ -344,7 +344,8 @@ class SensorExpected(unittest.TestCase):
         self.assertIsNone(raised)
         start = records[0]
         self.assertEqual({k: v for k, v in start.items() if k != 't_us'},
-                         dict(type='start', sensor=True, shunt_ohm=.015, shunt_lsb_v=0.0000003125, period_us=10000,
+                         dict(type='start', sensor=True, shunt_ohm=.015, shunt_lsb_v=0.0000003125, bus_lsb_v=0.0001953125,
+                              period_us=10000,
                               offset_v=0.0, gain=1.0, levels=dict(heartbeat=0, wake=0, boot=0),
                               board=Bench.MACHINE, micropython=Bench.VERSION, **PICO_START))
         self.assertEqual(bench.config_writes, [0x8000, 0x0000])  # reset, then the wide range (issue #119)
@@ -353,10 +354,15 @@ class SensorExpected(unittest.TestCase):
         self.assertEqual([s['seq'] for s in samples], list(range(len(samples))))
         self.assertEqual({(s['missed'], s['errors'], s['saturated'], s['raw_s'], s['raw_b']) for s in samples},
                          {(0, 0, False, Bench.RAW_SHUNT, Bench.RAW_BUS)})
-        # Arithmetic on the made-up codes, by the script's constants. Not a measurement.
-        self.assertAlmostEqual(samples[0]['v'], 5.0)
-        self.assertAlmostEqual(samples[0]['i'], 0.01 / 0.015)
-        self.assertAlmostEqual(samples[0]['p'], 5.0 * 0.01 / 0.015)
+        # Raw codes only (D66): no value the recorder would have to turn from a float into text.
+        self.assertEqual({tuple(sorted(s)) for s in samples},
+                         {('conversion_start_us', 'errors', 'missed', 'raw_b', 'raw_s', 'saturated', 'seq', 't_us', 'type')})
+        # The analyzer turns them into values with the start record's constants. Arithmetic on made-up codes, not a measurement.
+        values = valued(records, 0, 10 ** 9)[0]
+        first = next(r for r in values if r['type'] == 'sample')
+        self.assertAlmostEqual(first['v'], 5.0)
+        self.assertAlmostEqual(first['i'], 0.01 / 0.015)
+        self.assertAlmostEqual(first['p'], 5.0 * 0.01 / 0.015)
         self.assertEqual(of(records, 'acq_error'), [])
         self.assertEqual([(e['name'], e['level']) for e in of(records, 'event')], [('heartbeat', 1)])
         self.assertEqual([m['name'] for m in of(records, 'mark')], ['a'])

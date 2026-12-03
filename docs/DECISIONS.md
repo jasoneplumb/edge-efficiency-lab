@@ -2629,3 +2629,20 @@ on the issue. Nothing here has run on a board.
   which removes both files, they must be installed again. Kernel messages
   below `crit` are read with `dmesg`, not on the console. A break still arms
   Magic SysRq (#133), which this decision does not change.
+## D65 — Magic SysRq off on the lab's unit (#133) (2026-12-03)
+
+- **Decision (operator, 2026-12-03).** `kernel.sysrq = 0` on the lab's unit,
+  by `/etc/sysctl.d/91-eel-sysrq-off.conf`, a recorded change to the board as
+  D64's are. Debian's default, `0x01b6` (438), let a serial break followed by
+  `b` reboot the board, `o` power it off, and a digit change the console log
+  level that D64 sets.
+- **Why not keep SysRq reboot as #14's recovery control.** It needs a running
+  kernel that services the console's UART, so it would not reach the hung
+  kernel or failed resume #14 is about (a reading of how SysRq works, not
+  shown on this board). The BugHopper's `power-cycle` (CBUS2) does not depend
+  on the kernel; whether it is #14's control stays open. 438 allowed none of
+  SysRq's diagnostic dumps, so nothing of that is lost.
+- **What remains.** Root can still trigger any SysRq action through
+  `/proc/sysrq-trigger`, which `kernel.sysrq` does not gate. A break on the
+  console now leaves the next character to the getty or shell as typed input.
+  A reflash removes the file, as it removes D64's.

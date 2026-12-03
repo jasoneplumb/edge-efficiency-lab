@@ -2541,3 +2541,16 @@ on the issue. Nothing here has run on a board.
 - **Left open**: the strings and pins on the board; that the INA228 module
   answers on the STEMMA QT bus (#8's identity check); whether the RP2040 holds
   the period (#8). `firmware/pico2/` is not renamed.
+
+## D61 — the repository is public (#124) (2026-12-02)
+
+- **Fact.** `gh repo view --json visibility` reported `PUBLIC` on 2026-12-02,
+  the date it was first observed public. `CLAUDE.md` had said "Private" since
+  inception; both lines now say "Public".
+- **The change was made outside the repository.** Nothing in the history
+  records when or why visibility changed. The operator supplies the date and
+  the reason; until then neither is stated here.
+- **Consequence.** Everything committed, and all issue and pull-request text, is
+  public. The audit of the full history and of that text is in
+  `docs/VALIDATION.md` (#124); what it found is the operator's decision. This
+  entry rewrites nothing and changes no visibility.

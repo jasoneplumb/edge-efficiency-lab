@@ -36,7 +36,9 @@ _bus, _sda, _scl = PINS['i2c']
 I2C_BUS = I2C(_bus, sda=Pin(_sda), scl=Pin(_scl), freq=400000) if SENSOR else None
 arm = Pin(PINS['arm'], Pin.OUT, value=0)  # Q2 gate, sinks UNO D4
 external = Pin(PINS['external'], Pin.OUT, value=0)  # Q1 gate, external mode only
-inputs = {k: Pin(PINS[k], Pin.IN) for k in ('heartbeat', 'wake', 'boot')}
+# Internal pull-downs as well as the external 100k (D68, #137): an input nothing drives reads low and is not an edge
+# hundreds of times a second, which cost the 10 ms period. On an RP2350 (Pico 2) erratum E9 may defeat them (a candidate).
+inputs = {k: Pin(PINS[k], Pin.IN, Pin.PULL_DOWN) for k in ('heartbeat', 'wake', 'boot')}
 
 def rd(reg, n):
     b = I2C_BUS.readfrom_mem(ADDR, reg, n)
@@ -80,7 +82,7 @@ if SENSOR:
     ADC = (3 << 12) | (5 << 9) | (5 << 6)
     wr(0x01, 0x0000)
     if rd(0x00, 2) != 0x0000: raise RuntimeError('CONFIG readback failed')
-# External 100k pulldowns on observation pins, so disconnected inputs are low.
+# Disconnected observation pins read low: the external 100k pulldowns and the internal ones above (D68).
 prev = {k:p.value() for k,p in inputs.items()}
 seq = 0
 missed = 0

@@ -1,0 +1,36 @@
+Two recorded changes to the board's console, 2026-12-03 05:02 to 05:08 UTC by the bench host's clock (issues #130
+and #131), and the checks after them. The account is in docs/VALIDATION.md.
+
+Unit 2707241677, image 20251127-441, USB power, the BugHopper DP040T7C on JCTL, no sensor. Host tools from
+mainline at 002578f under the pinned venv. Every command on the board ran as root through
+`bench.py sudo --via adb`, the password from the bench host's Keychain (D63).
+
+The changes, installed as these two files (here byte for byte; SHA-256 compared on the board after writing):
+
+  eel-115200.conf       /etc/systemd/system/serial-getty@ttyMSM0.service.d/eel-115200.conf (#130): the serial
+                        getty's agetty line with `--keep-baud 115200,57600,38400,9600` replaced by `115200`.
+  90-eel-console-quiet.conf
+                        /etc/sysctl.d/90-eel-console-quiet.conf (#131): kernel.printk = 3 4 1 7 (was 7 4 1 7),
+                        so kernel messages at err and below stay off the console. q6asm-dai logs its
+                        `DEBUG: q6asm_dai_prepare` lines at err, hdmi-audio-codec's at info (dmesg -x).
+
+Each file holds its own undo. A reflash removes both.
+
+Checks, in order:
+
+  breaks.json           sendbreak.py: three 0.5 s breaks through the adapter, then `stty -F /dev/ttyMSM0 speed`
+                        read 115200 (not recorded here; docs/VALIDATION.md).
+  console-after-breaks.ndjson
+                        console.py, a carriage return at 1 s: the kernel's SysRq help line, because a break arms
+                        Magic SysRq on this console (#133). No login prompt in this capture.
+  console-prompt.ndjson console.py, a carriage return: `uno-q login: ` at 115200.
+  uname.ndjson, uname.stdout.json
+                        concmd.py 'uname -a; cat /proc/sys/kernel/printk', the log level as the board now sets it:
+                        completed, exit status 0, printk 3 4 1 7, no kernel message line in the trace.
+  uname-after-reboot.ndjson, uname-after-reboot.stdout.json
+                        after `systemctl reboot` (boot id 4b6905fd... before, 7bdd5153... after): the getty ran
+                        `agetty ... 115200 - vt220`, the tty read 115200, and concmd.py completed with exit status
+                        0, printk 3 4 1 7 and the new boot id.
+  sendbreak.py          the script that sent the breaks, as run.
+
+A search of every file here for the login password found none.

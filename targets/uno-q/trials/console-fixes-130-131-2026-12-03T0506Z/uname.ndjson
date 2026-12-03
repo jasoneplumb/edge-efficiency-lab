@@ -1,0 +1,29 @@
+{"type": "start", "adapter_serial": "DP040T7C", "device": "/dev/cu.usbserial-DP040T7C", "baud": 115200, "wall_utc": "2026-12-03T05:06:45Z", "hostname": "uno-q", "user": "arduino", "command": "uname -a; cat /proc/sys/kernel/printk", "nonce": "0dda4d736381eb3d", "timeout_s": 30, "prompt_timeout_s": 10, "host_monotonic_ns": 304976592732406}
+{"type": "sent", "text": "", "via": "wake", "host_monotonic_ns": 304976793485859}
+{"type": "line", "text": "\r", "host_monotonic_ns": 304976802996380}
+{"type": "sent", "text": "arduino", "via": "user", "host_monotonic_ns": 304977007503797}
+{"type": "line", "text": "uno-q login: arduino\r", "host_monotonic_ns": 304977026832257}
+{"type": "sent", "text": "[redacted]", "via": "password", "redacted": true, "host_monotonic_ns": 304977407031103}
+{"type": "line", "text": "Password: ", "host_monotonic_ns": 304977426735599}
+{"type": "line", "text": "Linux uno-q 6.16.7-g0dd6551ae96b #1 SMP PREEMPT Tue Sep 23 12:46:06 UTC 2025 aarch64", "host_monotonic_ns": 304977635672000}
+{"type": "line", "text": "", "host_monotonic_ns": 304977635672000}
+{"type": "line", "text": "The programs included with the Debian GNU/Linux system are free software;", "host_monotonic_ns": 304977641099708}
+{"type": "line", "text": "the exact distribution terms for each program are described in the", "host_monotonic_ns": 304977646445722}
+{"type": "line", "text": "individual files in /usr/share/doc/*/copyright.", "host_monotonic_ns": 304977651874930}
+{"type": "line", "text": "", "host_monotonic_ns": 304977651874930}
+{"type": "line", "text": "Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent", "host_monotonic_ns": 304977657212747}
+{"type": "line", "text": "permitted by applicable law.", "host_monotonic_ns": 304977672798186}
+{"type": "sent", "text": "echo \"EEL-\"\"BEGIN-0dda4d736381eb3d\"; uname -a; cat /proc/sys/kernel/printk; echo \"EEL-\"\"END-0dda4d736381eb3d:$?\"", "via": "command", "host_monotonic_ns": 304981204164781}
+{"type": "line", "text": "\u001b[?2004harduino@uno-q:~$ echo \"EEL-\"\"BEGIN-0dda4d736381eb3d\"; uname -a; cat /proc/sys/kernel/printk; echo \"EEL-\"\"END-0dda4d736381eb3d:$?\"", "host_monotonic_ns": 304981223890720}
+{"type": "line", "text": "\u001b[?2004l\rEEL-BEGIN-0dda4d736381eb3d", "host_monotonic_ns": 304981231664968}
+{"type": "line", "text": "Linux uno-q 6.16.7-g0dd6551ae96b #1 SMP PREEMPT Tue Sep 23 12:46:06 UTC 2025 aarch64 GNU/Linux", "host_monotonic_ns": 304981237119808}
+{"type": "line", "text": "3\t4\t1\t7", "host_monotonic_ns": 304981237119808}
+{"type": "line", "text": "EEL-END-0dda4d736381eb3d:0", "host_monotonic_ns": 304981252710138}
+{"type": "sent", "text": "exit", "via": "logout", "host_monotonic_ns": 304981253193934}
+{"type": "line", "text": "\u001b[?2004harduino@uno-q:~$ exit", "host_monotonic_ns": 304981268576776}
+{"type": "line", "text": "\u001b[?2004l\rlogout", "host_monotonic_ns": 304981268576776}
+{"type": "line", "text": "\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n\r", "host_monotonic_ns": 304983428369239}
+{"type": "line", "text": "Debian GNU/Linux 13 uno-q ttyMSM0", "host_monotonic_ns": 304983428369239}
+{"type": "line", "text": "", "host_monotonic_ns": 304983428369239}
+{"type": "line", "text": null, "withheld": true, "partial": true, "host_monotonic_ns": 304983834937628}
+{"type": "command_end", "outcome": "completed", "phase": null, "detail": null, "exit_status": 0, "output": ["Linux uno-q 6.16.7-g0dd6551ae96b #1 SMP PREEMPT Tue Sep 23 12:46:06 UTC 2025 aarch64 GNU/Linux", "3\t4\t1\t7"], "logged_in": true, "logged_out": true, "interrupt_sent": false, "cleanup": null, "ok": true, "lines": 22, "withheld_lines": 1, "sent": 5, "host_monotonic_ns": 304983835324885}

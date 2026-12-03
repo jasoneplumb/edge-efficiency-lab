@@ -2609,3 +2609,23 @@ on the issue. Nothing here has run on a board.
   again from the Keychain. The value stated in issue text no longer works.
   This settles D62's "Not changed" item and #76's prerequisite of a password
   that is not the user name.
+
+## D64 — the console's rate and log level are set on the board, not in the tools (#130, #131) (2026-12-03)
+
+- **Decision (operator, 2026-12-03).** The two console faults that #83's first
+  bench run met are settled by recorded changes to the lab's unit, not by
+  `console.py` or `concmd.py` working around them.
+- **The changes.** `/etc/systemd/system/serial-getty@ttyMSM0.service.d/eel-115200.conf`
+  runs the serial getty at `115200` alone instead of
+  `--keep-baud 115200,57600,38400,9600`, so a break cannot move it to another
+  rate (#130); `/etc/sysctl.d/90-eel-console-quiet.conf` sets
+  `kernel.printk = 3 4 1 7`, so kernel messages at `err` and below, which
+  include the login-time `q6asm-dai` lines, stay off the console (#131). Both
+  files are kept byte for byte in
+  `targets/uno-q/trials/console-fixes-130-131-2026-12-03T0506Z/`, each naming
+  its undo.
+- **Consequences.** The tools still assume a console at 115200 that prints only
+  what the getty and the shell print; on another unit, or after a reflash,
+  which removes both files, they must be installed again. Kernel messages
+  below `crit` are read with `dmesg`, not on the console. A break still arms
+  Magic SysRq (#133), which this decision does not change.

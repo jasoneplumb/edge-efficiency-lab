@@ -1,0 +1,161 @@
+# MicroPython for a Raspberry Pi Pico 2 (RP2350), a Pico W (RP2040; issue #118) or an Adafruit Feather RP2040 (issue #125). USB CDC, NDJSON.
+# Pins and I2C bus come from the BOARD_PINS table below; an unknown board stops before any record.
+# The directory keeps the name pico2/. The start record names the board that ran this, from os.uname().
+# 100 Hz triggered INA228 acquisitions; all timestamps on Pico clock.
+# SENSOR = False is the no-sensor mode: no I2C, no sample records; pins, marks and commands as usual (issue #31).
+from machine import Pin, I2C
+import time, sys, select, json, os
+
+SENSOR = True  # False only by this edit, for a fixture with no INA228. A sensor that does not answer stays an error.
+ADDR = 0x40
+PERIOD_US = 1000
+SHUNT_OHM = 0.015  # NOMINAL, from the module's R015 marking (issue #119); replace with the measured value after #7
+SHUNT_LSB_V = 0.0000003125  # ADCRANGE = 0 (CONFIG 0x0000): +-163.84 mV full scale, 312.5 nV per shunt LSB. Datasheet value, a candidate
+BUS_LSB_V = 0.0001953125  # VBUS, 195.3125 uV per LSB. Datasheet value, a candidate
+SHUNT_OVER = 524000  # |raw_s| at or above this is flagged saturated: 20-bit full scale is -524288..524287, either sign
+OFFSET_V = 0.0  # replace after zero-current calibration
+GAIN = 1.0
+UNAME = os.uname()
+# Pins per board (issue #125), keyed by os.uname().machine, which MicroPython's rp2 port builds as
+# MICROPY_HW_BOARD_NAME + " with " + MICROPY_HW_MCU_NAME. The strings are read from MicroPython's source,
+# CANDIDATES until each is read on its board; a board whose string is not here is refused, never given another's pins.
+# Read on its board: the Feather's, under MicroPython v1.29.0 on 2026-12-03 (issue #125). The Pico family's are not.
+# 'i2c' is (bus, SDA, SCL); the rest are GPIO numbers. Pico family: header pins. Feather: its STEMMA QT bus and D4-D10.
+PICO_PINS = dict(pin_map='pico', i2c=(0, 4, 5), arm=14, external=15, heartbeat=16, wake=17, boot=18)
+FEATHER_PINS = dict(pin_map='feather-rp2040', i2c=(1, 2, 3), arm=6, external=7, heartbeat=8, wake=9, boot=10)
+BOARD_PINS = {
+    'Raspberry Pi Pico with RP2040': PICO_PINS,
+    'Raspberry Pi Pico2 with RP2350': PICO_PINS,
+    'Raspberry Pi Pico W with RP2040': PICO_PINS,
+    'Adafruit Feather RP2040 with RP2040': FEATHER_PINS,
+}
+if UNAME.machine not in BOARD_PINS:  # before any pin is claimed and before any record
+    raise RuntimeError(json.dumps(dict(refused='unknown_board', board=UNAME.machine, known=sorted(BOARD_PINS))))
+PINS = BOARD_PINS[UNAME.machine]
+_bus, _sda, _scl = PINS['i2c']
+I2C_BUS = I2C(_bus, sda=Pin(_sda), scl=Pin(_scl), freq=400000) if SENSOR else None
+arm = Pin(PINS['arm'], Pin.OUT, value=0)  # Q2 gate, sinks UNO D4
+external = Pin(PINS['external'], Pin.OUT, value=0)  # Q1 gate, external mode only
+inputs = {k: Pin(PINS[k], Pin.IN, Pin.PULL_DOWN) for k in ('heartbeat', 'wake', 'boot')}
+
+def rd(reg, n):
+    b = I2C_BUS.readfrom_mem(ADDR, reg, n)
+    v = 0
+    for x in b: v = (v << 8) | x
+    return v
+
+def wr(reg, v):
+    I2C_BUS.writeto_mem(ADDR, reg, bytes((v >> 8, v & 255)))
+
+def signed20(v):
+    v >>= 4
+    return v - (1 << 20) if v & (1 << 19) else v
+
+last_tick = time.ticks_us()
+clock = 0
+
+def now():
+    global last_tick, clock
+    t = time.ticks_us()
+    clock += time.ticks_diff(t, last_tick)
+    last_tick = t
+    return clock
+
+# The sample record, formatted by hand: it is emitted 100 times a second and json.dumps costs about 1 ms more (#8).
+SAMPLE = ('{"type": "sample", "t_us": %d, "seq": %d, "raw_s": %d, "raw_b": %d, "missed": %d, "errors": %d, '
+          '"saturated": %s, "conversion_start_us": %d}')
+
+def emit(kind, **kwargs):
+    kwargs['type'] = kind
+    kwargs['t_us'] = now()
+    print(json.dumps(kwargs))
+
+if SENSOR:
+    if rd(0x3e, 2) != 0x5449 or (rd(0x3f, 2) >> 4) != 0x228:
+        raise RuntimeError('INA228 identity mismatch; inspect address and breakout')
+    wr(0x00, 0x8000)
+    time.sleep_ms(5)
+    wr(0x00, 0x0000)  # wide shunt range, ADCRANGE = 0 (issue #119)
+    # Single-shot bus+shunt, 1052 us each, 1x average. TI table 7-6.
+    ADC = (3 << 12) | (2 << 9) | (2 << 6)
+    wr(0x01, 0x0000)
+    if rd(0x00, 2) != 0x0000: raise RuntimeError('CONFIG readback failed')
+# External 100k pulldowns on observation pins, so disconnected inputs are low.
+prev = {k:p.value() for k,p in inputs.items()}
+seq = 0
+missed = 0
+errors = 0
+poll = select.poll(); poll.register(sys.stdin, select.POLLIN)
+line = ''
+arm_off = None
+wake_at = None
+wake_off = None
+BOARD = dict(board=UNAME.machine, micropython=UNAME.version, pin_map=PINS['pin_map'],
+             pins={k: PINS[k] for k in ('arm', 'external', 'heartbeat', 'wake', 'boot')},
+             i2c=dict(zip(('bus', 'sda', 'scl'), PINS['i2c'])))  # every trace names the recorder and the pins it used
+if SENSOR: emit('start', sensor=True, shunt_ohm=SHUNT_OHM, shunt_lsb_v=SHUNT_LSB_V, bus_lsb_v=BUS_LSB_V, period_us=PERIOD_US, offset_v=OFFSET_V, gain=GAIN, levels=prev, **BOARD)
+else: emit('start', sensor=False, levels=prev, **BOARD)  # no calibration constant: nothing they describe is fitted
+next_sample = now()
+while True:
+    t = now()
+    if arm_off is not None and t >= arm_off:
+        arm.value(0); arm_off = None
+    if wake_at is not None and t >= wake_at:
+        external.value(1); wake_at = None; wake_off = t + 200000
+        emit('event', name='external_assert', level=1)
+    if wake_off is not None and t >= wake_off:
+        external.value(0); wake_off = None
+        emit('event', name='external_assert', level=0)
+    for k,p in inputs.items():
+        v = p.value()
+        if v != prev[k]:
+            prev[k] = v
+            emit('event', name=k, level=v)
+    # Nonblocking character-at-a-time input; commands terminated by newline.
+    for _ in range(96):
+        if not poll.poll(0): break
+        c = sys.stdin.read(1)
+        if not c: break
+        if c == '\n':
+            parts = line.strip().split(); line = ''
+            if not parts: continue
+            try:
+                if parts[0] == 'MARK' and len(parts) == 2:
+                    emit('mark', name=parts[1])
+                elif parts == ['ARM_MCU'] and arm_off is None and wake_at is None and wake_off is None:
+                    arm.value(1); arm_off = now()+200000
+                    emit('mark', name='ARM_MCU')
+                elif parts[0] == 'ARM_PICO' and len(parts) == 2 and arm_off is None and wake_at is None and wake_off is None:
+                    delay = int(parts[1])
+                    if not 1000 <= delay <= 120000: raise ValueError('delay out of range')
+                    wake_at = now()+delay*1000
+                    emit('mark', name='ARM_PICO', delay_ms=delay)
+                else: emit('command_error', command=' '.join(parts))
+            except Exception as e: emit('command_error', error=str(e))
+        elif c != '\r':
+            line = (line+c) if len(line)<128 else ''
+    if not SENSOR:
+        time.sleep_us(250); continue  # nothing to acquire: the pins and the input are polled again
+    t = now()
+    if t < next_sample:
+        time.sleep_us(min(250, next_sample-t)); continue
+    skipped = (t-next_sample)//PERIOD_US
+    if skipped:
+        seq += skipped; missed += skipped
+    next_sample += (skipped+1)*PERIOD_US
+    try:
+        # Read DIAG first to clear stale conversion-ready indication.
+        rd(0x0b, 2)
+        wr(0x01, ADC)
+        start = now()
+        while not (rd(0x0b, 2) & 2):
+            if now()-start > 6000: raise RuntimeError('conversion timeout')
+            time.sleep_us(100)
+        # Single-shot registers stay fixed until next trigger.
+        raw_s = signed20(rd(0x04, 3)); raw_b = rd(0x05, 3) >> 4
+        # Raw codes only (D66): one float turned into text costs about 2.2 ms on an RP2040, three of them most of the
+        # 10 ms period (#8). The host computes volts, amperes and watts from these codes and the start record's constants.
+        print(SAMPLE % (now(), seq, raw_s, raw_b, missed, errors, 'true' if abs(raw_s) >= SHUNT_OVER else 'false', start))
+    except Exception as e:
+        errors += 1; emit('acq_error', seq=seq, error=str(e))
+    seq += 1

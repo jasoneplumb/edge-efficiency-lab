@@ -2583,7 +2583,7 @@ on the issue. Nothing here has run on a board.
 - **Not changed.** The board account's password (#124's third item) is a
   separate decision.
 
-## D63 — public, with the rewritten history; the board password left as it is (#128) (2026-12-02)
+## D63 — public, with the rewritten history; the board password changed (#128) (2026-12-02)
 
 - **Decision (operator, 2026-12-02).** `jasoneplumb/edge-efficiency-lab`,
   which holds the history rewritten under D62, is public.
@@ -2595,7 +2595,17 @@ on the issue. Nothing here has run on a board.
   issue titled `PR #N (archived): ...`, so every `#N` in these documents points
   where it did. Commit hashes quoted in issue comments from before the rewrite
   do not resolve here.
-- **The board password (#124's third item).** The operator decided to leave
-  the `arduino` account's password as it is, and not to change it before
-  publishing, although issue #15's comments state it. This settles D62's
-  "Not changed" item.
+- **The board password (#124's third item): changed.** The shipped account
+  had no password (`passwd -S`: `NP`, #15); the lab set it to the user name,
+  the value community guides give as the default, and issue #15 states it.
+  Publishing added little to that; the risk is a guessable root password on a
+  board that takes SSH over Wi-Fi and holds the Wi-Fi password in its saved
+  profile, and D49 refuses it, which blocked `concmd.py` (#83). On 2026-12-02
+  the operator decided to change it to 32 random letters and digits. The
+  password is kept in the bench host's login Keychain (service `unoq-sudo`)
+  and reaches the lab's tools only through `UNOQ_SUDO`:
+  `export UNOQ_SUDO=$(security find-generic-password -s unoq-sudo -w)`. It is
+  in no file of this repository, record or issue. A reflash wipes it; set it
+  again from the Keychain. The value stated in issue text no longer works.
+  This settles D62's "Not changed" item and #76's prerequisite of a password
+  that is not the user name.

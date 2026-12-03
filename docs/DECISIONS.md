@@ -2582,3 +2582,20 @@ on the issue. Nothing here has run on a board.
   goes to a new repository; the original stays private.
 - **Not changed.** The board account's password (#124's third item) is a
   separate decision.
+
+## D63 — public, with the rewritten history; the board password left as it is (#128) (2026-12-02)
+
+- **Decision (operator, 2026-12-02).** `jasoneplumb/edge-efficiency-lab`,
+  which holds the history rewritten under D62, is public.
+  `jasoneplumb/edge-efficiency-lab-archive`, the original with its pull
+  requests and the commits from before the rewrite, stays private.
+  `CLAUDE.md` says public again.
+- **Issue and pull-request numbers.** All 66 issues were transferred from the
+  archive with their numbers. Each pull request's number is held by a closed
+  issue titled `PR #N (archived): ...`, so every `#N` in these documents points
+  where it did. Commit hashes quoted in issue comments from before the rewrite
+  do not resolve here.
+- **The board password (#124's third item).** The operator decided to leave
+  the `arduino` account's password as it is, and not to change it before
+  publishing, although issue #15's comments state it. This settles D62's
+  "Not changed" item.

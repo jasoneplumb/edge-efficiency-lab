@@ -1366,7 +1366,7 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 
 ## #130, #131: the console held at 115200 baud and kernel messages kept off it, by two files on the board (2026-12-03)
 
-2026-12-03 05:02 to 05:08 UTC. Unit `2707241677`, image `20251127-441`, USB power, the BugHopper `DP040T7C` on JCTL. Records, and the two files byte for byte: `targets/uno-q/trials/console-fixes-130-131-2026-12-03T0506Z/` and its `README.txt`.
+2026-12-03 05:02 to 05:29 UTC (the changes and first checks to 05:08; the repeated break check at 05:22; the `kernel.sysrq` and boot-list read at 05:28:55). Unit `2707241677`, image `20251127-441`, USB power, the BugHopper `DP040T7C` on JCTL. Records, and the two files byte for byte: `targets/uno-q/trials/console-fixes-130-131-2026-12-03T0506Z/` and its `README.txt`.
 
 - **The changes (D64: a recorded change to the board rather than to the tools).** A systemd drop-in that runs the serial getty at `115200` alone instead of `--keep-baud 115200,57600,38400,9600` (#130), and `/etc/sysctl.d/90-eel-console-quiet.conf` with `kernel.printk = 3 4 1 7` instead of `7 4 1 7` (#131). Each file names its undo. A reflash removes both.
 - **Why level 3.** `dmesg -x` shows the login-time `q6asm-dai ... DEBUG: q6asm_dai_prepare` lines at `err` (3), so a console level of 4 would still print them; at 3 only `crit` and above reach the console.

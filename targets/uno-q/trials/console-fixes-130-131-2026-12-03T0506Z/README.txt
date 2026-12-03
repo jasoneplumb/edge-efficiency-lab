@@ -1,4 +1,5 @@
-Two recorded changes to the board's console, 2026-12-03 05:02 to 05:08 UTC (one check repeated at 05:22) by the bench host's clock (issues #130
+Two recorded changes to the board's console, 2026-12-03 05:02 to 05:29 UTC (the changes and first checks to 05:08, the
+break check repeated at 05:22, kernel.sysrq and the boot list read at 05:28:55) by the bench host's clock (issues #130
 and #131), and the checks after them. The account is in docs/VALIDATION.md.
 
 Unit 2707241677, image 20251127-441, USB power, the BugHopper DP040T7C on JCTL, no sensor. Host tools from

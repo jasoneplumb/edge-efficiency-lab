@@ -1,0 +1,1 @@
+SUMMARY {"dumps_us": 5729.1264, "dumps_and_print_us": 7893.4968, "line_bytes": 215, "ticks_us_call_us": 11.46, "n": 300}

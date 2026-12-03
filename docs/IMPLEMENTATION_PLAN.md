@@ -56,7 +56,7 @@ In order. Each phase ends with a dated entry in `docs/VALIDATION.md`.
    - With a DMM on the unpowered board: which net the 5 V header pin is on, and that VOL_DOWN is not tied to the PMIC reset input (#18): done 2026-12-02. The pin is on `5V_SYS` (schematic set A), and pins 3 and 8 of JCTL read open both ways. The ground pattern (1st and 4th of one row) fixed JCTL's pin-1 end; pin 9's 1.8 V with the board awake is still #7's.
    - Add the bus-sense row to the wiring list (#19): done 2026-11-20; the module's pin name for it, and whether the module joins it to IN− on its own board, are checked against the module at the fixture build (#7).
    - Build the fixture and calibrate the INA228 (#7).
-   - Bring up the recorder, on the bench's Pico W (RP2040, #118) with the wide shunt range (#119), and measure its timing (#8).
+   - Bring up the recorder, on the bench's Feather RP2040 (#125; the Pico W of #118 is set aside) with the wide shunt range (#119), and measure its timing (#8). Run on 2026-12-03 with no load: it does not hold 10 ms (median 16.7 ms, about 59 % of samples); how the period is to be met is #8's decision.
    - Finish the backup (#15), before any further change to the board: the snapshot with `target/snapshot.py` and one restore of the runtime settings are done (2026-11-16). Still open: show that the saved STM32 flash image can be written back; confirm the procedure for reflashing the stock Linux image for this board revision.
    - Bring up the STM32 wake sketch (#9): compiled for `arduino:zephyr:unoq:wait_linux_boot=no` and uploaded (2026-11-16); its outputs have not been observed (no recorder or DMM attached), see docs/VALIDATION.md.
    - Survey the Linux image: sleep states and the wake key (#10).

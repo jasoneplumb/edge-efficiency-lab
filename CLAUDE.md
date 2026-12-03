@@ -38,8 +38,12 @@ slept through as `host_slept`; that has run against fakes only. On 2026-12-02, w
 firmware is now written for the bench's Pico W (RP2040, `RPI_PICO_W`
 MicroPython) as well as a Pico 2 (#118), with the INA228's wide shunt range,
 ±163.84 mV, 312.5 nV per LSB, and `SHUNT_OHM` 0.015 nominal from the module's
-`R015` marking, not measured (#119, D59); that is code against fakes: the
-recorder has not run on a Pico W, a Pico 2 or with a sensor. The records are in `targets/uno-q/trials/` and the
+`R015` marking, not measured (#119, D59). On 2026-12-03 the recorder ran for the
+first time, on an Adafruit Feather RP2040 under MicroPython v1.29.0 (#125), with no
+sensor and with an INA228 at no load: it did not hold its 10 ms period, about 59 %
+of samples in 60 s at a median of 16.7 ms, because `json.dumps` of one sample
+takes 5.7 ms on the board (#8, #31). It has not run on a Pico W or a Pico 2, or
+measured a load. The records are in `targets/uno-q/trials/` and the
 account in `docs/VALIDATION.md`. Never write a power, timing or wake figure into this repository without the
 trace that produced it, and label datasheet, upstream and default values as
 candidates.
@@ -129,8 +133,8 @@ port and a fake `/sys/power` show what the scripts do with what they are
 given, not what a Pico W, a Pico 2 or the UNO Q's kernel gives them. The UNO Q sketches
 under `targets/uno-q/firmware/` (the independent one and its Bridge variant)
 are not compiled or run by anything here. The
-recorder (`firmware/pico2/main.py`, for a Pico W or a Pico 2) has never run
-under MicroPython or on either board: CI executes
+recorder (`firmware/pico2/main.py`, for a Feather RP2040, a Pico W or a Pico 2)
+is not run by CI; on the bench it has run on a Feather RP2040 only (#8, #31). CI executes
 its source under CPython against stand-ins, which shows which records its
 logic emits and nothing about the board, its timing or a real I2C bus. Never
 describe that as the recorder having run (docs/VALIDATION.md).

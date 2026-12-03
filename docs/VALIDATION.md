@@ -1438,3 +1438,20 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **Tests and mutations.** `test_recorder_modes.py` checks that the three inputs ask for `PULL_DOWN` and the two outputs do not, in both modes. `tools/mutate.py`: 2 of 2 single mutations killed (no pull-down; a pull-down on an output). `make gate`: PASS on the pull request's head commit; its `ci` checks are the record.
 - **D67** records the 10 ms period at 1052 µs conversions as chosen, on the evidence of the two entries above.
 - **NOT PERFORMED.** The inputs wired through 4.7 kΩ and 100 kΩ with the internal pull-down in parallel, and the level at the pin; a Pico 2 (RP2350, erratum E9).
+
+## #143: the BugHopper's connectors, and J3 as a tap on JCTL's lines (2026-12-03)
+
+Read 2026-12-03, from the files as fetched; no bench check. The pin tables are the pinout's labels; the datasheet's text is quoted.
+
+| # | Source | Revision | SHA-256 of the file as fetched |
+| --- | --- | --- | --- |
+| S9 | Arduino, BugHopper full pinout, <https://docs.arduino.cc/resources/pinouts/ABX00156-full-pinout.pdf> | "SKU Code: ABX00156", "Last update: 30 Mar, 2026", 1 page | `bceb0769133e4148e2cbe1a3bba1923402575a4b4b84e652f39b12b895431a5c` |
+| S10 | Arduino, BugHopper datasheet, <https://docs.arduino.cc/resources/datasheets/ABX00156-datasheet.pdf> | "Modified: 19/11/2026", 17 pages | `b22934c419451e0d980dafc7ab92801e73b11f83e505c7685336bcca991345a0` |
+
+- **Three connectors.** S10, section 6: "a USB-C connector on one end, a female 2.54 mm 2×5 header (J2) on the opposite end, and a male 1.27 mm 2×5 header (J3) adjacent to it." J2 is "for connection to UNO Q JCTL header"; J3 (`FTSH-105-01-L-DH-C-TR`) "for compact ribbon cable setups" (S10, section 2.1). S10's drawings show J3's pins projecting from the end of the board and J2 on its underside.
+- **J2, the 2.54 mm connector (JCTL)**, as S9 labels it, left column then right, rows from the top of its bottom view: VTARGET IN, CBUS2_OPENDRAIN; GND, CBUS1_OPENDRAIN; NC, TXD_VTARGET; CBUS3_OPENDRAIN, RXD_VTARGET; GND, CBUS0_OPENDRAIN.
+- **J3, the 1.27 mm connector**, S9, top rail then bottom rail, rows from the top: CBUS3_OPENDRAIN, CBUS0_OPENDRAIN; CBUS2_OPENDRAIN, NC; CBUS1_OPENDRAIN, GND; TXD_VTARGET, GND; RXD_VTARGET, VTARGET IN.
+- **Same nets on both.** S10's power tree draws VTARGET from J2 and from J3 into one `V_TARGET VDC` net; its block diagram routes the UART to both connectors; S10, section 4.2: the four CBUS outputs "are converted into open-drain signals via x4 2N7002PS MOSFETs, allowing to control four signals of the target board preventing back-powering". So, with J2 on JCTL, J3's CBUS3 is the board's VOL_DOWN (CBUS3 is `VOLUME_DOWN_N` by the test of 2026-11-18 above), its GND the board's GND, and its VTARGET the board's 1.8 V: S10's power tree, "For the Arduino UNO Q, VTARGET is +1.8 VDC." Read from the documents; not traced on the board.
+- **The four pads** (S9, top view): 1 `+3.3 VDC OUT`, 2 `+5 VDC OUT`, 3 GND, 4 `VTARGET IN`. S10, section 4.3: "Do not attempt to power the Bughopper through any pin other than the USB-C connector." The 5 V pad is the host's USB supply and must not reach the UNO Q, whose power is measured through the shunt.
+- **What follows for the wiring.** An open-drain pull-down such as Q1 can share VOL_DOWN with the BugHopper's own (two pull-downs, neither drives high), reached at J3 while J2 stays on JCTL; or the recorder can observe VOL_DOWN through a 1.8 V to 3.3 V translator referenced to J3's VTARGET. Rows for both are in `hardware/connections.csv` (changed under #143).
+- **NOT PERFORMED.** Which J3 pin is pin 1: neither S9 nor S10 marks it on the drawings read. The DMM check at the bench: J3's two GND pins to UNO Q GND, VTARGET about 1.8 V with the board on, and CBUS3 high, falling during `bughopper.py vol-down-pulse --ms 500`. Nothing has been connected to J3.

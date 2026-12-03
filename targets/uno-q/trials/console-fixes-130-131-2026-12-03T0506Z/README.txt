@@ -1,4 +1,4 @@
-Two recorded changes to the board's console, 2026-12-03 05:02 to 05:08 UTC by the bench host's clock (issues #130
+Two recorded changes to the board's console, 2026-12-03 05:02 to 05:08 UTC (one check repeated at 05:22) by the bench host's clock (issues #130
 and #131), and the checks after them. The account is in docs/VALIDATION.md.
 
 Unit 2707241677, image 20251127-441, USB power, the BugHopper DP040T7C on JCTL, no sensor. Host tools from
@@ -19,7 +19,7 @@ Each file holds its own undo. A reflash removes both.
 Checks, in order:
 
   breaks.json           sendbreak.py: three 0.5 s breaks through the adapter, then `stty -F /dev/ttyMSM0 speed`
-                        read 115200 (not recorded here; docs/VALIDATION.md).
+                        read 115200 (that reading was not saved; the repeat below keeps one).
   console-after-breaks.ndjson
                         console.py, a carriage return at 1 s: the kernel's SysRq help line, because a break arms
                         Magic SysRq on this console (#133). No login prompt in this capture.
@@ -31,6 +31,10 @@ Checks, in order:
                         after `systemctl reboot` (boot id 4b6905fd... before, 7bdd5153... after): the getty ran
                         `agetty ... 115200 - vt220`, the tty read 115200, and concmd.py completed with exit status
                         0, printk 3 4 1 7 and the new boot id.
+  breaks-2.json, speed-after-breaks-2.json, console-prompt-after-breaks-2.ndjson
+                        05:22 UTC, the check repeated so that its reading is kept: three breaks; 7 s later
+                        `stty -F /dev/ttyMSM0 speed` as root read 115200; then console.py, a carriage return at 1 s,
+                        more than 5 s after the last break (past the SysRq window): `uno-q login: `.
   sendbreak.py          the script that sent the breaks, as run.
 
 A search of every file here for the login password found none.

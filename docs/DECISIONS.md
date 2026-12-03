@@ -2465,3 +2465,41 @@ issue's, from an audit of clone transcripts, not measured here.
   Parallel runs, and mutations generated automatically, are left out: a
   hand-written mutation says which rule it breaks.
 
+## D59 — the INA228 runs on its wide shunt range, and the recorder may be a Pico W (2026-12-02)
+
+Issues #119 and #118, code halves in one change. Nothing here has run on a
+board or with a sensor.
+
+- **Wide range (#119).** The operator decided on 2026-12-01 (comment on #119,
+  option 2): `ADCRANGE = 0`, `CONFIG = 0x0000`, ±163.84 mV full scale, 312.5 nV
+  per shunt LSB (datasheet values, candidates until #7 measures). The bench
+  module is marked `R015`, read by the operator: 15 mΩ nominal. At that value
+  full scale is about 10.9 A and one LSB about 20.8 µA, which keeps the 3 A
+  headroom #7 asks for. The narrow range (0x0010, 78.125 nV, ±40.96 mV) would
+  clip above 2.73 A at 15 mΩ. The supply still gets a current limit of 3 A or
+  below, now to protect the board and not the sensor's range.
+- **`SHUNT_OHM = 0.015` is a marking, not a measurement.** It is labelled so in
+  `main.py` and `PROCEDURE.md`; #7 replaces it with the measured value.
+- **The start record says what its codes mean.** It carries `shunt_lsb_v` (the
+  range's LSB) and, for the Pico W, `board` and `micropython`, from
+  `os.uname().machine` and `.version`, so a trace names its recorder and range
+  and cannot be misattributed. The no-sensor start carries the board too.
+- **Over-range codes are flagged, not passed.** The recorder already set
+  `saturated` for `|raw_s| >= 524000`; that was untested and its threshold
+  unnamed. It is now the constant `SHUNT_OVER`, tested at both signs and at the
+  edges of its margin. The check is on the code, so it holds on either range.
+  The analyzer already refuses energy over a saturated sample; its verdict now
+  also reports `saturated_samples`, so the refusal says why.
+- **Pico W substitution (#118).** The bench has a Pico W (RP2040), not a Pico 2.
+  `PROCEDURE.md` section 4 allows either, with MicroPython's `RPI_PICO_W` UF2
+  for the Pico W. The physical pins are unchanged. `firmware/pico2/` is not
+  renamed and past records say "Pico 2" and are not edited; new entries say
+  "Pico W (RP2040)".
+- **Imported files changed under these issues**: `PROCEDURE.md` (section 4, the
+  parts list and the 10 mΩ mentions) and `hardware/connections.csv` (the board's
+  name, the shunt note). `hardware/wiring.svg` still says "Pico 2" and "10 mΩ" in its
+  labels; it is left as received for now.
+- **Left open**: that an RP2040 holds the 10 ms period (#8); the shunt's
+  measured resistance (#7); the sensor's behaviour on the wide range, including
+  its offset at low current, which the lab has not measured.
+

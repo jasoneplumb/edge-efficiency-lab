@@ -46,7 +46,9 @@ class Done(BaseException):
 class Bench:
     """What main.py imports, and a clock in microseconds that moves only when the script reads it or sleeps."""
 
-    def __init__(self, ina, stop_us, actions=(), levels=None, selector_a=True):
+    def __init__(self, ina, stop_us, actions=(), levels=None, selector_a=True, raw_shunt=None):
+        self.raw_shunt = self.RAW_SHUNT if raw_shunt is None else raw_shunt
+        self.config_writes = []
         self.t = 0
         self.stop_us = stop_us
         self.actions = sorted(actions, key=lambda a: a[0])
@@ -101,7 +103,9 @@ class Bench:
             time=types.SimpleNamespace(ticks_us=self.ticks_us, sleep_us=self.advance,
                                        sleep_ms=lambda ms: self.advance(ms * MS),
                                        ticks_diff=lambda a, b: ((a - b + PERIOD // 2) % PERIOD) - PERIOD // 2),
-            select=types.SimpleNamespace(poll=Poll, POLLIN=1))
+            select=types.SimpleNamespace(poll=Poll, POLLIN=1),
+            # os.uname() as MicroPython answers it: made-up strings in the shape of the port's, not read from a board.
+            os=types.SimpleNamespace(uname=lambda: types.SimpleNamespace(machine=self.MACHINE, version=self.VERSION)))
         self.stdin = types.SimpleNamespace(read=self.read_char)
 
     def advance(self, us):
@@ -121,7 +125,10 @@ class Bench:
 
     # The fake INA228. 'present' answers as SLYS021A describes the registers main.py uses; 'other' answers
     # every read with zero; 'absent' raises on every transfer, which is the fake's guess at a bus with no device.
-    RAW_SHUNT, RAW_BUS = 128000, 25600  # made up: 10 mV across the shunt and 5 V on the bus, by the datasheet's LSBs
+    # 'stuck' is a device whose CONFIG reads back the narrow range's 0x0010 whatever was written.
+    RAW_SHUNT, RAW_BUS = 32000, 25600  # made up: 10 mV across the shunt (wide range, 312.5 nV) and 5 V on the bus
+    MACHINE = 'Fake Pico W with RP2040'
+    VERSION = 'v0.0.0-fake on 2026-01-01'
 
     def read(self, reg):
         if self.ina == 'absent':
@@ -131,12 +138,16 @@ class Bench:
         if reg == 0x0b:
             ready, self.ready = self.ready, False
             return 2 if ready else 0
-        return {0x3e: 0x5449, 0x3f: 0x2281, 0x00: self.config, 0x04: self.RAW_SHUNT << 4, 0x05: self.RAW_BUS << 4}[reg]
+        if reg == 0x00 and self.ina == 'stuck':
+            return 0x0010
+        return {0x3e: 0x5449, 0x3f: 0x2281, 0x00: self.config, 0x04: (self.raw_shunt & 0xFFFFF) << 4,
+                0x05: self.RAW_BUS << 4}[reg]
 
     def write(self, reg, value):
         if self.ina == 'absent':
             raise OSError(5)
         if reg == 0x00:
+            self.config_writes.append(value)
             self.config = 0 if value & 0x8000 else value
         elif reg == 0x01 and value >> 12:
             self.ready = True
@@ -196,7 +207,8 @@ class NoSensor(unittest.TestCase):
             self.assertIsNone(raised)
             self.assertEqual(records[0]['type'], 'start')
             self.assertEqual({k: v for k, v in records[0].items() if k != 't_us'},
-                             dict(type='start', sensor=False, levels=dict(heartbeat=1, wake=0, boot=0)), ina)
+                             dict(type='start', sensor=False, levels=dict(heartbeat=1, wake=0, boot=0),
+                                  board=Bench.MACHINE, micropython=Bench.VERSION), ina)
             self.assertEqual(len(of(records, 'start')), 1)
 
     def test_no_sample_and_no_acquisition_error_is_emitted(self):
@@ -302,14 +314,29 @@ class SensorExpected(unittest.TestCase):
     def test_a_device_that_is_not_an_ina228_stops_the_recorder(self):
         self.assert_refused_to_start('other', RuntimeError, 'INA228 identity mismatch')
 
+    def test_a_config_that_reads_back_as_the_narrow_range_stops_the_recorder(self):
+        self.assert_refused_to_start('stuck', RuntimeError, 'CONFIG readback failed')
+
+    def test_a_shunt_code_at_full_scale_either_sign_is_flagged_saturated(self):
+        # 20-bit codes run -524288..524287. The flag is on the code, so it does not depend on the range.
+        for code, flagged in ((524287, True), (-524288, True), (524000, True), (-524000, True),
+                              (523999, False), (-523999, False), (0, False)):
+            _, records, raised = run(True, 'present', 200, raw_shunt=code)
+            self.assertIsNone(raised)
+            got = of(records, 'sample')
+            self.assertTrue(got, code)
+            self.assertEqual({(s['raw_s'], s['saturated']) for s in got}, {(code, flagged)}, code)
+
     def test_with_the_fake_sensor_it_samples_and_says_the_sensor_is_present(self):
         actions = [(250, level(HEARTBEAT, 1)), (300, typed('MARK a\n'))]
         bench, records, raised = run(True, 'present', 1000, actions)
         self.assertIsNone(raised)
         start = records[0]
         self.assertEqual({k: v for k, v in start.items() if k != 't_us'},
-                         dict(type='start', sensor=True, shunt_ohm=.010, period_us=10000, offset_v=0.0, gain=1.0,
-                              levels=dict(heartbeat=0, wake=0, boot=0)))
+                         dict(type='start', sensor=True, shunt_ohm=.015, shunt_lsb_v=0.0000003125, period_us=10000,
+                              offset_v=0.0, gain=1.0, levels=dict(heartbeat=0, wake=0, boot=0),
+                              board=Bench.MACHINE, micropython=Bench.VERSION))
+        self.assertEqual(bench.config_writes, [0x8000, 0x0000])  # reset, then the wide range (issue #119)
         samples = of(records, 'sample')
         self.assertTrue(95 <= len(samples) <= 101, len(samples))
         self.assertEqual([s['seq'] for s in samples], list(range(len(samples))))
@@ -317,8 +344,8 @@ class SensorExpected(unittest.TestCase):
                          {(0, 0, False, Bench.RAW_SHUNT, Bench.RAW_BUS)})
         # Arithmetic on the made-up codes, by the script's constants. Not a measurement.
         self.assertAlmostEqual(samples[0]['v'], 5.0)
-        self.assertAlmostEqual(samples[0]['i'], 1.0)
-        self.assertAlmostEqual(samples[0]['p'], 5.0)
+        self.assertAlmostEqual(samples[0]['i'], 0.01 / 0.015)
+        self.assertAlmostEqual(samples[0]['p'], 5.0 * 0.01 / 0.015)
         self.assertEqual(of(records, 'acq_error'), [])
         self.assertEqual([(e['name'], e['level']) for e in of(records, 'event')], [('heartbeat', 1)])
         self.assertEqual([m['name'] for m in of(records, 'mark')], ['a'])

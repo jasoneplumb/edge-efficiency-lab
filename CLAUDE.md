@@ -34,7 +34,12 @@ an hour passed the default clock tolerance; a trial whose unit ended with no
 verdict was reported at once (#81); even a 0.17 s suspend lost the USB port
 (#27); and the bench host's sleep went unseen by `cycle.py`'s clock (#100).
 `cycle.py` now holds `caffeinate -i` itself on macOS and ends a trial the host
-slept through as `host_slept`; that has run against fakes only. On 2026-12-02, with a DMM on the unpowered board, the 5 V header pin was on `5V_SYS` behind the USB VBUS diode, not on VBUS, and VOL_DOWN had no link to the PMIC's reset input (#18). The records are in `targets/uno-q/trials/` and the
+slept through as `host_slept`; that has run against fakes only. On 2026-12-02, with a DMM on the unpowered board, the 5 V header pin was on `5V_SYS` behind the USB VBUS diode, not on VBUS, and VOL_DOWN had no link to the PMIC's reset input (#18). The recorder's
+firmware is now written for the bench's Pico W (RP2040, `RPI_PICO_W`
+MicroPython) as well as a Pico 2 (#118), with the INA228's wide shunt range,
+±163.84 mV, 312.5 nV per LSB, and `SHUNT_OHM` 0.015 nominal from the module's
+`R015` marking, not measured (#119, D59); that is code against fakes: the
+recorder has not run on a Pico W, a Pico 2 or with a sensor. The records are in `targets/uno-q/trials/` and the
 account in `docs/VALIDATION.md`. Never write a power, timing or wake figure into this repository without the
 trace that produced it, and label datasheet, upstream and default values as
 candidates.
@@ -121,10 +126,11 @@ installs, and `tests/fake_serial/`, which fails on request (issue #4).
 markdown is clean, the harness's host tests pass and the UNO Q scripts pass
 their tests against synthetic records and fakes — nothing more. A fake serial
 port and a fake `/sys/power` show what the scripts do with what they are
-given, not what a Pico 2 or the UNO Q's kernel gives them. The UNO Q sketches
+given, not what a Pico W, a Pico 2 or the UNO Q's kernel gives them. The UNO Q sketches
 under `targets/uno-q/firmware/` (the independent one and its Bridge variant)
 are not compiled or run by anything here. The
-Pico 2 recorder has never run under MicroPython or on a Pico 2: CI executes
+recorder (`firmware/pico2/main.py`, for a Pico W or a Pico 2) has never run
+under MicroPython or on either board: CI executes
 its source under CPython against stand-ins, which shows which records its
 logic emits and nothing about the board, its timing or a real I2C bus. Never
 describe that as the recorder having run (docs/VALIDATION.md).

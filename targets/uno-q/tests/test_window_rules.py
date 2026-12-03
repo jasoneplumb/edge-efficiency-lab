@@ -51,6 +51,7 @@ class SampleRules(unittest.TestCase):
         self.assertEqual(r['gap_intervals'], 2)
         self.assertAlmostEqual(r['covered_s'], .98)
         self.assertAlmostEqual(r['energy_j_covered_only'], .49)
+        self.assertEqual(r['saturated_samples'], 1)  # the verdict says why, not only that it is invalid (issue #119)
 
     def test_saturated_sample_outside_the_window_is_ignored(self):
         d = samples(301)
@@ -58,6 +59,7 @@ class SampleRules(unittest.TestCase):
         r = report(d, 1000000, 2000000)
         self.assertTrue(r['valid_energy'])
         self.assertEqual(r['gap_intervals'], 0)
+        self.assertEqual(r['saturated_samples'], 0)
 
     def test_skipped_sequence_number_invalidates(self):
         # Timestamps stay evenly spaced, so only the sequence rule can fire,

@@ -2,7 +2,7 @@
 
 **Revision 0.1 • 2026-11-14 • research prototype, not a qualified product**
 
-Measure whole-board DC energy and verify whether the STM32U585 can continue running while the Qualcomm QRB2210 enters deep suspend, then wake Linux using a safe GPIO interface. The independent Pico 2 provides the timebase, trigger control, and observations. No UNO Q PCB modification is required. The measurement system is deliberately separate from the device under test (DUT).
+Measure whole-board DC energy and verify whether the STM32U585 can continue running while the Qualcomm QRB2210 enters deep suspend, then wake Linux using a safe GPIO interface. The independent Pico (2 or W) provides the timebase, trigger control, and observations. No UNO Q PCB modification is required. The measurement system is deliberately separate from the device under test (DUT).
 
 **Design status:** Arduino documents the 5 V input and the 1.8 V JCTL domain. Upstream Linux marks GPIO36/96 as wake-capable. This does not establish that the installed image can enter and recover from deep suspend, that the input stays biased, or that the STM32 keeps executing. No physical tests were performed in creating this package. The code is a first-pass implementation; see validation notes below.
 
@@ -17,16 +17,16 @@ Measure whole-board DC energy and verify whether the STM32U585 can continue runn
 - `host/analyze.py`: interval energy integration, gaps, heartbeat and wake metrics.
 - `tests/test_analysis.py`: synthetic tests; no board access required.
 
-The shunt is on the high side of the 5 V input. INA228 logic power comes from Pico 2, not the UNO Q. Pico 2 receives USB power from the host. All logic grounds share the DUT supply negative reference. A selector chooses either the Pico or STM32 as the wake source; never short their outputs together. The external Pico wake test isolates Linux wake behavior from STM32 continuity. The STM32 then repeats the test using its own timer while the Pico observes independently.
+The shunt is on the high side of the 5 V input. INA228 logic power comes from the Pico (2 or W), not the UNO Q. The Pico receives USB power from the host. All logic grounds share the DUT supply negative reference. A selector chooses either the Pico or STM32 as the wake source; never short their outputs together. The external Pico wake test isolates Linux wake behavior from STM32 continuity. The STM32 then repeats the test using its own timer while the Pico observes independently.
 
 ## 2. Parts list
 
 | Qty | Component | Specification / note |
 |---:|---|---|
 | 1 | Arduino UNO Q | 4 GB recommended; both RAM variants use the same design concept |
-| 1 | Raspberry Pi Pico 2 | RP2350, standard Pico 2, USB data cable |
+| 1 | Raspberry Pi Pico 2 or Pico W | RP2350 (Pico 2, the archive's original) or RP2040 (Pico W, the board on the bench, issue #118), USB data cable |
 | 1 | INA228 module | I²C, 3.3 V logic, accessible high-side inputs and load-side bus voltage sense |
-| 1 | Shunt | 10 mΩ, 1 W minimum, 1% or better (0.1% preferred), Kelvin connections; may be integral to the module |
+| 1 | Shunt | 15 mΩ nominal (the bench module's `R015` marking, issue #119; the archive said 10 mΩ), 1 W minimum, 1% or better (0.1% preferred), Kelvin connections; may be integral to the module |
 | 1 | Regulated supply | 5.0 V, ≥3 A capability, adjustable current limit preferred |
 | 2 | Logic NMOS | Q1, Q2; e.g. 2N7002 variant specified for operation at 2.5–3.3 V gate drive; verify pinout |
 | 5 | 100 kΩ resistors | Two gate pulldowns, three Pico input pulldowns |
@@ -37,7 +37,7 @@ The shunt is on the high side of the 5 V input. INA228 logic power comes from Pi
 | 1 | Solderless breadboard | Low-current control and I²C only; NOT the 5 V supply path |
 | 1 | DMM | Check voltages, polarity, continuity and calibration |
 
-A breakout with a fixed 100 mΩ shunt is not interchangeable with a 10 mΩ version. At 3 A the 100 mΩ shunt drops 300 mV and exceeds the INA228 measurement range. Do not place an external shunt in parallel with an onboard shunt unless the module is specifically designed for it. Use a module with a known 10 mΩ shunt and a power path rated for the full current, or a Kelvin external shunt with an appropriately configured module. Confirm the actual shunt value and sense wiring before energizing. Do not assume a marketplace module's rating.
+A breakout with a fixed 100 mΩ shunt is not interchangeable with a 15 mΩ version. At 3 A the 100 mΩ shunt drops 300 mV and exceeds the INA228 measurement range. Do not place an external shunt in parallel with an onboard shunt unless the module is specifically designed for it. Use a module with a known 15 mΩ shunt and a power path rated for the full current, or a Kelvin external shunt with an appropriately configured module. Confirm the actual shunt value and sense wiring before energizing. Do not assume a marketplace module's rating.
 
 ## 3. Assembly
 
@@ -46,10 +46,10 @@ Open `hardware/wiring.svg` and use `hardware/connections.csv` for every connecti
 ### A. Power path
 
 1. Set bench supply to 5.0 V; verify polarity and voltage with a DMM before connecting. Set current limit to 3 A; avoid setting higher simply to overcome a fault.
-2. Supply positive → INA228 high-current IN+ terminal → 10 mΩ shunt → IN− terminal → UNO Q JANALOG 5 V pin. Use a rated header contact/adapter, not a thin loose Dupont lead. Supply negative → UNO Q GND via a rated return wire. Keep the main power loop short. Ensure the module's VBUS input senses the load-side voltage (IN−), using its documented connection.
+2. Supply positive → INA228 high-current IN+ terminal → 15 mΩ shunt → IN− terminal → UNO Q JANALOG 5 V pin. Use a rated header contact/adapter, not a thin loose Dupont lead. Supply negative → UNO Q GND via a rated return wire. Keep the main power loop short. Ensure the module's VBUS input senses the load-side voltage (IN−), using its documented connection.
 3. Do NOT attach a separate powered USB-C cable or VIN source to the UNO Q during header-powered tests. USB-C VBUS and the 5 V pin are connected power paths. Connect the host via Wi-Fi SSH. Program the MCU first using the normal Arduino upload method, disconnect USB-C and then use the measurement supply. Never power the UNO from Pico 3V3 or VBUS.
 4. Pico USB powers the INA228 logic at 3.3 V. Connect SDA GP4, SCL GP5, logic GND; verify SDA/SCL idle at 3.3 V, not 5 V. Default address 0x40; change `ADDR` if straps differ. Avoid grounded bench supply / PC ground loops; confirm common reference and no unexpected return paths.
-5. Check the module terminals for short circuits, polarity and shunt continuity; confirm at least 4.75 V at the board under load (conservative test criterion), and no connector overheating or current-limit events. At 3 A the nominal shunt drops 30 mV and dissipates 90 mW. Stop if voltage collapses, current saturates, or wiring heats.
+5. Check the module terminals for short circuits, polarity and shunt continuity; confirm at least 4.75 V at the board under load (conservative test criterion), and no connector overheating or current-limit events. At 3 A the nominal 15 mΩ shunt drops 45 mV and dissipates 135 mW. Stop if voltage collapses, current saturates, or wiring heats.
 
 ### B. Wake and continuity wiring
 
@@ -66,11 +66,11 @@ Keep the supply and shunt on a terminal block or small fixture next to the UNO Q
 
 ## 4. Firmware configuration
 
-### Pico 2
+### Pico 2 or Pico W
 
-1. Install a current stable MicroPython UF2 **for Raspberry Pi Pico 2 / RP2350**, not the original Pico. Hold BOOTSEL during USB connection, copy UF2, then reconnect. See https://micropython.org/download/RPI_PICO2/.
-2. With the DUT disconnected, use Thonny or `mpremote` to copy `firmware/pico2/main.py` as `/main.py`. Set `SHUNT_OHM`, `OFFSET_V`, `GAIN` to the calibrated values; initial defaults are 0.010, 0, 1. Verify 0x40 address first if uncertain. Example: `python -m pip install mpremote`; `mpremote connect auto fs cp firmware/pico2/main.py :main.py`; reset board and close mpremote/Thonny before opening the capture program. To interrupt a running script, connect to REPL and send Ctrl-C; edit then restart with Ctrl-D.
-3. INA228 CONFIG=0x0010 (±40.96 mV); ADC_CONFIG=0x3B40 for triggered shunt+bus, 1052 µs each, no averaging. Firmware clears stale conversion-ready status, triggers one conversion, polls ready, and reads stable output registers. VSHUNT signed 20-bit ×78.125 nV; VBUS unsigned positive 20-bit ×195.3125 µV. Current = (shunt voltage − offset)/R × gain. Power = measured load voltage × current. No SHUNT_CAL required for this raw-register method; on-chip energy accumulation is not used.
+1. Install a current stable MicroPython UF2 **for the board**: for a Pico 2 (RP2350), `RPI_PICO2`, not the original Pico; for a Pico W (RP2040, issue #118), `RPI_PICO_W`, not the Pico 2 build and not the plain `RPI_PICO` build. Hold BOOTSEL during USB connection, copy UF2, then reconnect. See https://micropython.org/download/RPI_PICO2/ and https://micropython.org/download/RPI_PICO_W/. The Pico W has the same 40-pin footprint, so the physical pins in `hardware/connections.csv` are unchanged. Whether an RP2040 holds the 10 ms period is not established (issue #8). The recorder's `start` record names the board and the MicroPython version.
+2. With the DUT disconnected, use Thonny or `mpremote` to copy `firmware/pico2/main.py` as `/main.py`. Set `SHUNT_OHM`, `OFFSET_V`, `GAIN` to the calibrated values; initial defaults are 0.015 (nominal, from the module's `R015` marking, not measured; issue #119), 0, 1. Verify 0x40 address first if uncertain. Example: `python -m pip install mpremote`; `mpremote connect auto fs cp firmware/pico2/main.py :main.py`; reset board and close mpremote/Thonny before opening the capture program. To interrupt a running script, connect to REPL and send Ctrl-C; edit then restart with Ctrl-D.
+3. INA228 CONFIG=0x0000 (ADCRANGE = 0, ±163.84 mV; the archive had 0x0010, ±40.96 mV, issue #119, D59); ADC_CONFIG=0x3B40 for triggered shunt+bus, 1052 µs each, no averaging. Firmware clears stale conversion-ready status, triggers one conversion, polls ready, and reads stable output registers. VSHUNT signed 20-bit ×312.5 nV (datasheet value; 78.125 nV on the narrow range), a code at full scale of either sign is flagged `saturated`; VBUS unsigned positive 20-bit ×195.3125 µV. Current = (shunt voltage − offset)/R × gain. Power = measured load voltage × current. No SHUNT_CAL required for this raw-register method; on-chip energy accumulation is not used.
 4. Target sample period = 10 ms (100 Hz). Timing is based on Pico ticks_us with wrap handling. Markers are polled between conversions (not hardware interrupt timestamps); expect millisecond-scale latency and verify with a scope. JSON/USB backpressure and I²C timeouts can increase gaps. Use a continuously draining host; do not claim lossless sampling without checking sequence numbers and timing. The approach measures multi-second energy, not sub-millisecond transients. For high-speed characterization migrate to C/C++ + hardware timer/PIO, alert IRQ and bounded buffers.
 5. Output records: `start` (configuration), `sample` (sequence, Pico time, V/I/W, raw codes, cumulative missed/error counters), `event` (heartbeat, boot, gate wake edges), `mark` (host commands), and `acq_error` / `command_error`. All power and GPIO observations use the same Pico clock. A host marker denotes receipt of the command, not an exact Linux event.
 
@@ -179,6 +179,6 @@ For stable plateaus, calculate `ΔP = P_idle − P_sleep`. For complete matched 
 5. Upstream UNO Q device tree, gpio-keys entries (GPIO36 and GPIO96): https://linux.googlesource.com/linux/kernel/git/torvalds/linux/+/146cc263e457ff6055fe7829e4f4f4b0b5d5dd86/arch/arm64/boot/dts/qcom/qrb2210-arduino-imola.dts
 6. Arduino forum discussion of MCU startup mode and resets: https://forum.arduino.cc/t/can-the-stm32u585-mcu-keep-running-uninterrupted-while-the-qrb2210-mpu-reboots-or-enters-sleep-on-arduino-uno-q/1447600
 7. Linux sleep states: https://docs.kernel.org/admin-guide/pm/sleep-states.html
-8. Pico 2 MicroPython: https://micropython.org/download/RPI_PICO2/
+8. Pico 2 MicroPython: https://micropython.org/download/RPI_PICO2/; Pico W MicroPython (issue #118): https://micropython.org/download/RPI_PICO_W/
 
 The design is a proposal derived from these published interfaces, not a validated hardware reference design. Verify the documentation for your actual board revision before construction.

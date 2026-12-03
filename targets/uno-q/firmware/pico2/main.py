@@ -1,13 +1,16 @@
-# MicroPython for Raspberry Pi Pico 2 (RP2350). USB CDC, NDJSON.
+# MicroPython for a Raspberry Pi Pico 2 (RP2350) or a Pico W (RP2040; the board on the bench, issue #118). USB CDC, NDJSON.
+# The directory keeps the name pico2/. The start record names the board that ran this, from os.uname().
 # 100 Hz triggered INA228 acquisitions; all timestamps on Pico clock.
 # SENSOR = False is the no-sensor mode: no I2C, no sample records; pins, marks and commands as usual (issue #31).
 from machine import Pin, I2C
-import time, sys, select, json
+import time, sys, select, json, os
 
 SENSOR = True  # False only by this edit, for a fixture with no INA228. A sensor that does not answer stays an error.
 ADDR = 0x40
 PERIOD_US = 10000
-SHUNT_OHM = 0.010
+SHUNT_OHM = 0.015  # NOMINAL, from the module's R015 marking (issue #119); replace with the measured value after #7
+SHUNT_LSB_V = 0.0000003125  # ADCRANGE = 0 (CONFIG 0x0000): +-163.84 mV full scale, 312.5 nV per shunt LSB. Datasheet value, a candidate
+SHUNT_OVER = 524000  # |raw_s| at or above this is flagged saturated: 20-bit full scale is -524288..524287, either sign
 OFFSET_V = 0.0  # replace after zero-current calibration
 GAIN = 1.0
 I2C_BUS = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000) if SENSOR else None
@@ -48,11 +51,11 @@ if SENSOR:
         raise RuntimeError('INA228 identity mismatch; inspect address and breakout')
     wr(0x00, 0x8000)
     time.sleep_ms(5)
-    wr(0x00, 0x0010)  # narrow shunt range
+    wr(0x00, 0x0000)  # wide shunt range, ADCRANGE = 0 (issue #119)
     # Single-shot bus+shunt, 1052 us each, 1x average. TI table 7-6.
     ADC = (3 << 12) | (5 << 9) | (5 << 6)
     wr(0x01, 0x0000)
-    if rd(0x00, 2) != 0x0010: raise RuntimeError('CONFIG readback failed')
+    if rd(0x00, 2) != 0x0000: raise RuntimeError('CONFIG readback failed')
 # External 100k pulldowns on observation pins, so disconnected inputs are low.
 prev = {k:p.value() for k,p in inputs.items()}
 seq = 0
@@ -63,8 +66,10 @@ line = ''
 arm_off = None
 wake_at = None
 wake_off = None
-if SENSOR: emit('start', sensor=True, shunt_ohm=SHUNT_OHM, period_us=PERIOD_US, offset_v=OFFSET_V, gain=GAIN, levels=prev)
-else: emit('start', sensor=False, levels=prev)  # no calibration constant: nothing they describe is fitted
+UNAME = os.uname()
+BOARD = dict(board=UNAME.machine, micropython=UNAME.version)  # every trace names the recorder that wrote it
+if SENSOR: emit('start', sensor=True, shunt_ohm=SHUNT_OHM, shunt_lsb_v=SHUNT_LSB_V, period_us=PERIOD_US, offset_v=OFFSET_V, gain=GAIN, levels=prev, **BOARD)
+else: emit('start', sensor=False, levels=prev, **BOARD)  # no calibration constant: nothing they describe is fitted
 next_sample = now()
 while True:
     t = now()
@@ -124,9 +129,9 @@ while True:
         # Single-shot registers stay fixed until next trigger.
         raw_s = signed20(rd(0x04, 3)); raw_b = rd(0x05, 3) >> 4
         v = raw_b * 0.0001953125
-        i = (raw_s * 0.000000078125 - OFFSET_V) / SHUNT_OHM * GAIN
+        i = (raw_s * SHUNT_LSB_V - OFFSET_V) / SHUNT_OHM * GAIN
         emit('sample', seq=seq, v=v, i=i, p=v*i, raw_s=raw_s, raw_b=raw_b,
-             missed=missed, errors=errors, saturated=abs(raw_s)>=524000,
+             missed=missed, errors=errors, saturated=abs(raw_s)>=SHUNT_OVER,
              conversion_start_us=start)
     except Exception as e:
         errors += 1; emit('acq_error', seq=seq, error=str(e))

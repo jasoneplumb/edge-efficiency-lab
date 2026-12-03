@@ -28,13 +28,17 @@ Checks, in order:
                         concmd.py 'uname -a; cat /proc/sys/kernel/printk', the log level as the board now sets it:
                         completed, exit status 0, printk 3 4 1 7, no kernel message line in the trace.
   uname-after-reboot.ndjson, uname-after-reboot.stdout.json
-                        after `systemctl reboot` (boot id 4b6905fd... before, 7bdd5153... after): the getty ran
+                        after `systemctl reboot` (boot 4b6905fd... ended 05:07:07 UTC and 7bdd5153... began 05:07:08, by the board's
+                        journal in sysrq-and-boots.json): the getty ran
                         `agetty ... 115200 - vt220`, the tty read 115200, and concmd.py completed with exit status
                         0, printk 3 4 1 7 and the new boot id.
   breaks-2.json, speed-after-breaks-2.json, console-prompt-after-breaks-2.ndjson
                         05:22 UTC, the check repeated so that its reading is kept: three breaks; 7 s later
                         `stty -F /dev/ttyMSM0 speed` as root read 115200; then console.py, a carriage return at 1 s,
                         more than 5 s after the last break (past the SysRq window): `uno-q login: `.
+  sysrq-and-boots.json  05:28:55 UTC, as root: /proc/sys/kernel/sysrq (438), the line of
+                        /usr/lib/sysctl.d/50-default.conf that sets it, journalctl --list-boots (the last three) and
+                        the current boot id.
   sendbreak.py          the script that sent the breaks, as run.
 
 A search of every file here for the login password found none.

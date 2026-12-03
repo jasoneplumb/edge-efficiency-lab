@@ -74,10 +74,10 @@ class Bench:
         bench = self
 
         class Pin:
-            IN, OUT = 'in', 'out'
+            IN, OUT, PULL_DOWN = 'in', 'out', 'pull_down'
 
-            def __init__(self, n, mode=None, value=None):
-                self.n, self.mode, self.history = n, mode, []
+            def __init__(self, n, mode=None, pull=None, value=None):
+                self.n, self.mode, self.pull, self.history = n, mode, pull, []
                 self.level = bench.levels.get(n, 0) if value is None else value
                 bench.pins[n] = self
 
@@ -367,6 +367,24 @@ class SensorExpected(unittest.TestCase):
         self.assertEqual([(e['name'], e['level']) for e in of(records, 'event')], [('heartbeat', 1)])
         self.assertEqual([m['name'] for m in of(records, 'mark')], ['a'])
         self.assertEqual(sorted(bench.pins), [4, 5, ARM, EXTERNAL, HEARTBEAT, WAKE, BOOT])
+
+
+class PullDowns(unittest.TestCase):
+    """The three observed inputs ask for the board's internal pull-downs, and the two outputs do not (D68, #137)."""
+
+    def assert_pulls(self, bench, inputs, outputs):
+        self.assertEqual({n: bench.pins[n].pull for n in inputs}, {n: 'pull_down' for n in inputs})
+        self.assertEqual({n: bench.pins[n].pull for n in outputs}, {n: None for n in outputs})
+
+    def test_with_the_sensor(self):
+        bench, _, raised = run(True, 'present', 50)
+        self.assertIsNone(raised)
+        self.assert_pulls(bench, (HEARTBEAT, WAKE, BOOT), (ARM, EXTERNAL))
+
+    def test_with_no_sensor(self):
+        bench, _, raised = run(False, 'absent', 50)
+        self.assertIsNone(raised)
+        self.assert_pulls(bench, (HEARTBEAT, WAKE, BOOT), (ARM, EXTERNAL))
 
 
 class PerBoard(unittest.TestCase):

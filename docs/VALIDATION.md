@@ -1428,3 +1428,13 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **Shorter conversions are noisier.** The shunt code's spread rose from 6.2 LSB at 1052 µs to 28.4 LSB at 50 µs; at 15 mΩ nominal one LSB is about 21 µA, so about 0.13 mA to 0.59 mA. With nothing on the sensor's inputs these are candidates, not a noise figure for the fixture (#7).
 - **The 10 ms period at 1052 µs has margin.** Free-running at main.py's own conversion time the loop took a median 8.17 ms (122 Hz).
 - **NOT PERFORMED.** A load or a supply on the sensor; averaging; a scope on the period; the inputs wired; a period chosen below 10 ms and run as `main.py` would run it. No change to `main.py` is made here: which conversion time and period the lab uses stays #8's.
+
+## #137: the recorder pulls its own inputs down; 10 ms held with nothing wired (2026-12-03)
+
+2026-12-03, about 21:00 to 21:02 UTC. The Feather RP2040, MicroPython v1.29.0, the INA228 at `0x40` with no load, nothing on D4 to D10, the UNO Q not connected. `main.py` as changed under D68, unmodified (SHA-256 read back on the board). Records: `targets/uno-q/trials/feather-pull-downs-137-2026-12-03T2100Z/` and its `README.txt`.
+
+- **No input events and the period held.** 60 s: 6000 samples and one `acq_error` in the window's 6001 sequence slots, `missed` unchanged (0); period median 10.01 ms, 5th to 95th percentile 9.78 to 10.20 ms; no `event` record.
+- **One conversion timeout (#141).** At 2.86 s, inside the window: the slot is counted as an error, not bridged, so a window over it fails `valid_energy`. It is the third seen since D66, with the inputs floating and pulled down alike; the cause is not shown.
+- **Tests and mutations.** `test_recorder_modes.py` checks that the three inputs ask for `PULL_DOWN` and the two outputs do not, in both modes. `tools/mutate.py`: 2 of 2 single mutations killed (no pull-down; a pull-down on an output). `make gate`: PASS on the pull request's head commit; its `ci` checks are the record.
+- **D67** records the 10 ms period at 1052 µs conversions as chosen, on the evidence of the two entries above.
+- **NOT PERFORMED.** The inputs wired through 4.7 kΩ and 100 kΩ with the internal pull-down in parallel, and the level at the pin; a Pico 2 (RP2350, erratum E9).

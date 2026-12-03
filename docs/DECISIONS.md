@@ -2669,3 +2669,35 @@ on the issue. Nothing here has run on a board.
 - **Not decided here.** The bus LSB, 195.3125 µV, is the datasheet's and a
   candidate, as the shunt LSB is. The recorder's inputs must not float for the
   period to hold (#137).
+
+## D67 — the recorder samples every 10 ms with 1052 µs conversions (#8) (2026-12-03)
+
+- **Decision (operator, 2026-12-03).** `main.py` keeps `PERIOD_US = 10000` and
+  the INA228's bus and shunt conversions at 1052 µs each, no averaging: the
+  settings it had, now chosen on evidence.
+- **Why.** On the Feather RP2040 after D66, with its inputs quiet, the 10 ms
+  period held (6001 of 6001 samples in 60 s). Free-running at these
+  conversion times the loop took a median 8.17 ms (122 Hz), so 10 ms has
+  margin. The fastest the board reached was about 155 Hz at 150 µs, set by the
+  loop and not the sensor, and shorter conversions only raised the shunt
+  code's spread (6.2 LSB at 1052 µs to 28.4 LSB at 50 µs, no load, candidates).
+- **Not decided here.** Averaging, and whether a load or the wired inputs change
+  the margin (#7, #31). The occasional conversion timeout is #141.
+
+## D68 — the recorder's inputs use the board's internal pull-downs as well (#137) (2026-12-03)
+
+- **Decision (operator, 2026-12-03).** `main.py` configures heartbeat, wake and
+  boot with `Pin.PULL_DOWN`, in addition to the external 100 kΩ pull-downs of
+  `hardware/connections.csv`.
+- **Why.** With nothing on them the inputs floated and became thousands of
+  `event` records, each a `json.dumps` and a print; on the Feather that cost
+  the 10 ms period (4830 of 6001 samples with them floating against 6001 with
+  them pulled down) and the trace's legibility.
+- **With the circuit.** Each input is driven through 4.7 kΩ and has 100 kΩ to
+  ground. The RP2040's internal pull-down, about 50 kΩ by its datasheet (a
+  candidate), makes about 33 kΩ to ground in parallel, so a 3.3 V signal
+  reaches the pin at about 2.9 V, above the 2.0 V input-high threshold
+  (datasheet, a candidate). Not measured with the circuit built.
+- **The Pico 2.** On an RP2350, erratum E9 may let an undriven pin with only
+  the internal pull-down sit at an intermediate level (a candidate from the
+  erratum, not shown on a board; no Pico 2 is on the bench).

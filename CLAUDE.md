@@ -41,8 +41,10 @@ MicroPython) as well as a Pico 2 (#118), with the INA228's wide shunt range,
 `R015` marking, not measured (#119, D59). On 2026-12-03 the recorder ran for the
 first time, on an Adafruit Feather RP2040 under MicroPython v1.29.0 (#125), with no
 sensor and with an INA228 at no load: it did not hold its 10 ms period, about 59 %
-of samples in 60 s at a median of 16.7 ms, because `json.dumps` of one sample
-takes 5.7 ms on the board (#8, #31). It has not run on a Pico W or a Pico 2, or
+of samples in 60 s at a median of 16.7 ms, because turning one float into text
+takes about 2.2 ms on the board (#8, #31). Since D66 it sends raw codes and the
+analyzer computes the values; with its inputs pulled down it then kept 6001 samples
+of 6001 in 60 s, median period 10.0 ms (#8). It has not run on a Pico W or a Pico 2, or
 measured a load. The records are in `targets/uno-q/trials/` and the
 account in `docs/VALIDATION.md`. Never write a power, timing or wake figure into this repository without the
 trace that produced it, and label datasheet, upstream and default values as
@@ -117,7 +119,7 @@ hand with every citation of it, and the blank line the union drops between
 two appended blocks shows as a lint error.
 
 None of the gate's commands needs a board, pyserial or pyusb. The unittest discover runs every
-`test_*.py` in that directory: the analyzer on synthetic records, the
+`test_*.py` in that directory: the analyzer on synthetic records (and, in `test_raw_values.py`, its conversion of a sample's raw codes with the `start` record's constants, D66), the
 recorder's trace writing against a fake serial port, `target/suspend.py`
 against a fake `/sys/power` and a fake clock, `target/trial.py` against a
 fake `/sys` and a stand-in for `suspend.py` (and, in `test_trial_mcu.py`, its microcontroller and UART options against fake probes, a fake arm and a fake `/proc`, the arm's count of wake notifications included (issue #98); in `test_clock_tolerance.py`, its clock tolerance against made-up readings and the records committed from two runs on the board, issue #66, a change that has not itself run on a board; in `test_rpc_wait.py`, its wait for a Bridge sketch that has not registered yet, issue #78; in `test_trial_mcu.py` and `test_clock_tolerance.py`, its `awake` mode with a stand-in for `arduino-reset.sh` between the two readings, issue #99, which has not run on a board), `target/mcuprobe.py` against a fake OpenOCD, `target/bridge_rpc.py` against a fake router on a Unix socket (none of the three has run on a board; issues #55, #57), and `target/snapshot.py` against

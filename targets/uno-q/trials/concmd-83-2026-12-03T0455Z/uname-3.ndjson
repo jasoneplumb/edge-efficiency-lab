@@ -1,0 +1,34 @@
+{"type": "start", "adapter_serial": "DP040T7C", "device": "/dev/cu.usbserial-DP040T7C", "baud": 115200, "wall_utc": "2026-12-03T04:57:47Z", "hostname": "uno-q", "user": "arduino", "command": "uname -a", "nonce": "ab338bd0128a2504", "timeout_s": 30, "prompt_timeout_s": 10, "host_monotonic_ns": 304438922812206}
+{"type": "sent", "text": "", "via": "wake", "host_monotonic_ns": 304439126509500}
+{"type": "line", "text": "\r", "host_monotonic_ns": 304439136741043}
+{"type": "sent", "text": "arduino", "via": "user", "host_monotonic_ns": 304439341159367}
+{"type": "line", "text": "uno-q login: arduino\r", "host_monotonic_ns": 304439361104687}
+{"type": "sent", "text": "[redacted]", "via": "password", "redacted": true, "host_monotonic_ns": 304439758220439}
+{"type": "line", "text": "Password: ", "host_monotonic_ns": 304439777081626}
+{"type": "line", "text": "Linux uno-q 6.16.7-g0dd6551ae96b #1 SMP PREEMPT Tue Sep 23 12:46:06 UTC 2025 aarch64", "host_monotonic_ns": 304439996389322}
+{"type": "line", "text": "", "host_monotonic_ns": 304439996389322}
+{"type": "line", "text": "The programs included with the Debian GNU/Linux system are free software;", "host_monotonic_ns": 304440001664573}
+{"type": "line", "text": "the exact distribution terms for each program are described in the", "host_monotonic_ns": 304440007073240}
+{"type": "line", "text": "individual files in /usr/share/doc/*/copyright.", "host_monotonic_ns": 304440012252428}
+{"type": "line", "text": "", "host_monotonic_ns": 304440012252428}
+{"type": "line", "text": "Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent", "host_monotonic_ns": 304440028370573}
+{"type": "line", "text": "permitted by applicable law.", "host_monotonic_ns": 304440028370573}
+{"type": "line", "text": "\u001b[?2004harduino@uno-q:~$ [21815.511556] hdmi-audio-codec hdmi-audio-codec.1.auto: HDMI: Unknown ELD version 0", "host_monotonic_ns": 304443435948944}
+{"type": "line", "text": "[21815.523369] q6asm-dai ab00000.remoteproc:glink-edge:apr:service@7:dais: DEBUG: q6asm_dai_prepare: pcm size 19200 period 2 period_sz 2400 vs 9600 rate 48000 ch 2", "host_monotonic_ns": 304443463149441}
+{"type": "line", "text": "[21815.575653] q6asm-dai ab00000.remoteproc:glink-edge:apr:service@7:dais: DEBUG: q6asm_dai_prepare: pcm size 19200 period 2 period_sz 2400 vs 9600 rate 48000 ch 2", "host_monotonic_ns": 304443511221869}
+{"type": "line", "text": "[21815.605447] q6asm-dai ab00000.remoteproc:glink-edge:apr:service@7:dais: DEBUG: q6asm_dai_prepare: pcm size 19200 period 2 period_sz 2400 vs 9600 rate 48000 ch 2", "host_monotonic_ns": 304443534033973}
+{"type": "line", "text": "[21815.622594] q6routing ab00000.remoteproc:glink-edge:apr:service@8:routing: Found Matching Copp 0x0", "host_monotonic_ns": 304443554580164}
+{"type": "line", "text": "[21815.668932] q6asm-dai ab00000.remoteproc:glink-edge:apr:service@7:dais: DEBUG: q6asm_dai_prepare: pcm size 491520 period 8 period_sz 1920 vs 61440 rate 48000 ch 8", "host_monotonic_ns": 304443604941103}
+{"type": "line", "text": "[21815.721279] q6asm-dai ab00000.remoteproc:glink-edge:apr:service@7:dais: DEBUG: q6asm_dai_prepare: pcm size 491520 period 8 period_sz 1920 vs 61440 rate 48000 ch 8", "host_monotonic_ns": 304443656826139}
+{"type": "line", "text": "[21815.774668] q6asm-dai ab00000.remoteproc:glink-edge:apr:service@7:dais: DEBUG: q6asm_dai_prepare: pcm size 53760 period 8 period_sz 3360 vs 6720 rate 48000 ch 1", "host_monotonic_ns": 304443709955150}
+{"type": "line", "text": "[21815.963437] hdmi-audio-codec hdmi-audio-codec.1.auto: HDMI: Unknown ELD version 0", "host_monotonic_ns": 304443894173150}
+{"type": "line", "text": "[21816.017132] hdmi-audio-codec hdmi-audio-codec.1.auto: HDMI: Unknown ELD version 0", "host_monotonic_ns": 304443940687782}
+{"type": "line", "text": "[21816.027720] hdmi-audio-codec hdmi-audio-codec.1.auto: HDMI: Unknown ELD version 0", "host_monotonic_ns": 304443956212975}
+{"type": "sent", "text": "exit", "via": "logout", "host_monotonic_ns": 304449759018959}
+{"type": "line", "text": "exit", "host_monotonic_ns": 304449779692017}
+{"type": "line", "text": "\u001b[?2004l\rlogout", "host_monotonic_ns": 304449779692017}
+{"type": "line", "text": "\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n\r", "host_monotonic_ns": 304451939273287}
+{"type": "line", "text": "Debian GNU/Linux 13 uno-q ttyMSM0", "host_monotonic_ns": 304451955653812}
+{"type": "line", "text": "", "host_monotonic_ns": 304451955653812}
+{"type": "line", "text": null, "withheld": true, "partial": true, "host_monotonic_ns": 304452364403078}
+{"type": "command_end", "outcome": "timed_out", "phase": "login", "detail": "no answer in 10 s", "exit_status": null, "output": null, "logged_in": null, "logged_out": true, "interrupt_sent": false, "cleanup": null, "ok": false, "lines": 28, "withheld_lines": 1, "sent": 4, "host_monotonic_ns": 304452364744498}

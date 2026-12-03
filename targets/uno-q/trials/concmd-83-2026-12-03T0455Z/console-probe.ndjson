@@ -1,0 +1,6 @@
+{"type": "start", "adapter_serial": "DP040T7C", "device": "/dev/cu.usbserial-DP040T7C", "baud": 115200, "wall_utc": "2026-12-03T04:55:51Z", "duration_s": 8.0, "sends_at_s": [1.0, 4.0], "stdin": false, "host_monotonic_ns": 304323167987227}
+{"type": "sent", "text": "", "via": "schedule", "host_monotonic_ns": 304324170116696}
+{"type": "line", "text": "\ufffd", "hex": "f8", "partial": true, "host_monotonic_ns": 304324686687505}
+{"type": "sent", "text": "", "via": "schedule", "host_monotonic_ns": 304327171321210}
+{"type": "line", "text": "\ufffd", "hex": "f8", "partial": true, "host_monotonic_ns": 304327694936377}
+{"type": "capture_end", "reason": "duration", "detail": null, "lines": 2, "partial_lines": 2, "sent": 2, "bytes_received": 2, "host_monotonic_ns": 304331372050451}

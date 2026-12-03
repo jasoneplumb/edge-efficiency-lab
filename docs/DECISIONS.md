@@ -2503,3 +2503,41 @@ board or with a sensor.
   measured resistance (#7); the sensor's behaviour on the wide range, including
   its offset at low current, which the lab has not measured.
 
+
+## D60 — the recorder picks its pins and I²C bus from its board's identity, and runs on a Feather RP2040 (2026-12-02)
+
+Issue #125, code half. The bench half (flash, wire, read the strings) stays open
+on the issue. Nothing here has run on a board.
+
+- **A table, not an edit.** `main.py`'s `BOARD_PINS` maps `os.uname().machine`
+  to a pin map. The Pico, Pico 2 and Pico W keep `I2C(0)` on GP4/GP5, arm GP14,
+  external wake GP15, heartbeat/wake/boot GP16/GP17/GP18. The Adafruit Feather
+  RP2040 gets `I2C(1)` on GP2/GP3 (its STEMMA QT connector), arm GP6, external
+  wake GP7, heartbeat/wake/boot GP8/GP9/GP10 (labels D4, D5, D6, D9, D10).
+  These are from Adafruit's pinout and MicroPython's pin names, not checked
+  against the board.
+- **An unknown board is refused, never given another's pins.** Before any pin
+  is claimed and before any record, the script raises `RuntimeError` whose text
+  is one JSON object: `refused` `unknown_board`, `board`, `known`. Driving a
+  Pico's pins on a Feather would drive unrelated pads, so there is no default.
+- **The start record names the pin map**: `pin_map` (`pico` or
+  `feather-rp2040`), `pins` and `i2c`, in both modes. `SPEC.md`'s contract for
+  `start` gains them.
+- **Identity strings, candidates.** MicroPython's rp2 port sets the machine
+  string to `MICROPY_HW_BOARD_NAME " with " MICROPY_HW_MCU_NAME`
+  (`py/mpconfig.h`, `MICROPY_BANNER_MACHINE`), read from its master source on
+  2026-12-02: `Raspberry Pi Pico with RP2040`, `Raspberry Pi Pico2 with
+  RP2350` (no space before the 2), `Raspberry Pi Pico W with RP2040`,
+  `Adafruit Feather RP2040 with RP2040`. They are **candidates until each is
+  read on its board**, and a released build may differ from master. A Pico 2 W
+  build (`Raspberry Pi Pico2 W`) is not in the table, so it is refused until
+  someone adds it. If the Feather's string differs on the bench, the recorder
+  refuses to start and the fix is one table key.
+- **Imported files changed under #125**: `PROCEDURE.md` (the parts row, section
+  4's heading and the Feather paragraph, the reference list) and
+  `hardware/connections.csv` (the Feather's rows appended beside the Pico's,
+  with header labels because the Feather has no Pico-style physical pin
+  numbers). `hardware/wiring.svg` is left as received.
+- **Left open**: the strings and pins on the board; that the INA228 module
+  answers on the STEMMA QT bus (#8's identity check); whether the RP2040 holds
+  the period (#8). `firmware/pico2/` is not renamed.

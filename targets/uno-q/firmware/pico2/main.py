@@ -1,4 +1,5 @@
-# MicroPython for a Raspberry Pi Pico 2 (RP2350) or a Pico W (RP2040; the board on the bench, issue #118). USB CDC, NDJSON.
+# MicroPython for a Raspberry Pi Pico 2 (RP2350), a Pico W (RP2040; issue #118) or an Adafruit Feather RP2040 (issue #125). USB CDC, NDJSON.
+# Pins and I2C bus come from the BOARD_PINS table below; an unknown board stops before any record.
 # The directory keeps the name pico2/. The start record names the board that ran this, from os.uname().
 # 100 Hz triggered INA228 acquisitions; all timestamps on Pico clock.
 # SENSOR = False is the no-sensor mode: no I2C, no sample records; pins, marks and commands as usual (issue #31).
@@ -13,10 +14,27 @@ SHUNT_LSB_V = 0.0000003125  # ADCRANGE = 0 (CONFIG 0x0000): +-163.84 mV full sca
 SHUNT_OVER = 524000  # |raw_s| at or above this is flagged saturated: 20-bit full scale is -524288..524287, either sign
 OFFSET_V = 0.0  # replace after zero-current calibration
 GAIN = 1.0
-I2C_BUS = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000) if SENSOR else None
-arm = Pin(14, Pin.OUT, value=0)  # Q2 gate, sinks UNO D4
-external = Pin(15, Pin.OUT, value=0)  # Q1 gate, external mode only
-inputs = {'heartbeat': Pin(16, Pin.IN), 'wake': Pin(17, Pin.IN), 'boot': Pin(18, Pin.IN)}
+UNAME = os.uname()
+# Pins per board (issue #125), keyed by os.uname().machine, which MicroPython's rp2 port builds as
+# MICROPY_HW_BOARD_NAME + " with " + MICROPY_HW_MCU_NAME. The strings are read from MicroPython's source,
+# CANDIDATES until each is read on its board; a board whose string is not here is refused, never given another's pins.
+# 'i2c' is (bus, SDA, SCL); the rest are GPIO numbers. Pico family: header pins. Feather: its STEMMA QT bus and D4-D10.
+PICO_PINS = dict(pin_map='pico', i2c=(0, 4, 5), arm=14, external=15, heartbeat=16, wake=17, boot=18)
+FEATHER_PINS = dict(pin_map='feather-rp2040', i2c=(1, 2, 3), arm=6, external=7, heartbeat=8, wake=9, boot=10)
+BOARD_PINS = {
+    'Raspberry Pi Pico with RP2040': PICO_PINS,
+    'Raspberry Pi Pico2 with RP2350': PICO_PINS,
+    'Raspberry Pi Pico W with RP2040': PICO_PINS,
+    'Adafruit Feather RP2040 with RP2040': FEATHER_PINS,
+}
+if UNAME.machine not in BOARD_PINS:  # before any pin is claimed and before any record
+    raise RuntimeError(json.dumps(dict(refused='unknown_board', board=UNAME.machine, known=sorted(BOARD_PINS))))
+PINS = BOARD_PINS[UNAME.machine]
+_bus, _sda, _scl = PINS['i2c']
+I2C_BUS = I2C(_bus, sda=Pin(_sda), scl=Pin(_scl), freq=400000) if SENSOR else None
+arm = Pin(PINS['arm'], Pin.OUT, value=0)  # Q2 gate, sinks UNO D4
+external = Pin(PINS['external'], Pin.OUT, value=0)  # Q1 gate, external mode only
+inputs = {k: Pin(PINS[k], Pin.IN) for k in ('heartbeat', 'wake', 'boot')}
 
 def rd(reg, n):
     b = I2C_BUS.readfrom_mem(ADDR, reg, n)
@@ -66,8 +84,9 @@ line = ''
 arm_off = None
 wake_at = None
 wake_off = None
-UNAME = os.uname()
-BOARD = dict(board=UNAME.machine, micropython=UNAME.version)  # every trace names the recorder that wrote it
+BOARD = dict(board=UNAME.machine, micropython=UNAME.version, pin_map=PINS['pin_map'],
+             pins={k: PINS[k] for k in ('arm', 'external', 'heartbeat', 'wake', 'boot')},
+             i2c=dict(zip(('bus', 'sda', 'scl'), PINS['i2c'])))  # every trace names the recorder and the pins it used
 if SENSOR: emit('start', sensor=True, shunt_ohm=SHUNT_OHM, shunt_lsb_v=SHUNT_LSB_V, period_us=PERIOD_US, offset_v=OFFSET_V, gain=GAIN, levels=prev, **BOARD)
 else: emit('start', sensor=False, levels=prev, **BOARD)  # no calibration constant: nothing they describe is fitted
 next_sample = now()

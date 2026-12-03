@@ -33,6 +33,13 @@ from analyze import mark, report
 
 ON, OFF = '\nSENSOR = True ', '\nSENSOR = False '
 ARM, EXTERNAL, HEARTBEAT, WAKE, BOOT = 14, 15, 16, 17, 18
+FEATHER = dict(arm=6, external=7, heartbeat=8, wake=9, boot=10, bus=1, sda=2, scl=3)
+# os.uname().machine as MicroPython's rp2 port builds it (MICROPY_HW_BOARD_NAME + " with " + MICROPY_HW_MCU_NAME),
+# read from MicroPython's source on 2026-12-02. CANDIDATES until each is read on its board.
+PICO_MACHINES = ('Raspberry Pi Pico with RP2040', 'Raspberry Pi Pico2 with RP2350', 'Raspberry Pi Pico W with RP2040')
+FEATHER_MACHINE = 'Adafruit Feather RP2040 with RP2040'
+# The pin-map fields of a start record on the Pico family's pins (issue #125).
+PICO_START = dict(pin_map='pico', pins=dict(arm=14, external=15, heartbeat=16, wake=17, boot=18), i2c=dict(bus=0, sda=4, scl=5))
 # MicroPython's tick counter wraps. 2**30 is the period the fake uses: a candidate, not read from a Pico 2.
 # Every run starts half a second before the wrap, so any run longer than that crosses it.
 PERIOD = 1 << 30
@@ -46,7 +53,10 @@ class Done(BaseException):
 class Bench:
     """What main.py imports, and a clock in microseconds that moves only when the script reads it or sleeps."""
 
-    def __init__(self, ina, stop_us, actions=(), levels=None, selector_a=True, raw_shunt=None):
+    def __init__(self, ina, stop_us, actions=(), levels=None, selector_a=True, raw_shunt=None, machine=None):
+        self.machine = self.MACHINE if machine is None else machine
+        self.i2c_args = []
+        self.external_pin, self.wake_pin = (FEATHER['external'], FEATHER['wake']) if 'Feather' in self.machine else (EXTERNAL, WAKE)
         self.raw_shunt = self.RAW_SHUNT if raw_shunt is None else raw_shunt
         self.config_writes = []
         self.t = 0
@@ -76,12 +86,13 @@ class Bench:
                     return self.level
                 self.level = v
                 self.history.append((bench.t, v))
-                if self.n == EXTERNAL and bench.selector_a:
-                    bench.pins[WAKE].level = v
+                if self.n == bench.external_pin and bench.selector_a:
+                    bench.pins[bench.wake_pin].level = v
 
         class I2C:
             def __init__(self, *args, **kwargs):
                 bench.buses += 1
+                bench.i2c_args.append((args, kwargs))
 
             def readfrom_mem(self, addr, reg, n):
                 bench.bus_calls.append(('r', addr, reg))
@@ -105,7 +116,7 @@ class Bench:
                                        ticks_diff=lambda a, b: ((a - b + PERIOD // 2) % PERIOD) - PERIOD // 2),
             select=types.SimpleNamespace(poll=Poll, POLLIN=1),
             # os.uname() as MicroPython answers it: made-up strings in the shape of the port's, not read from a board.
-            os=types.SimpleNamespace(uname=lambda: types.SimpleNamespace(machine=self.MACHINE, version=self.VERSION)))
+            os=types.SimpleNamespace(uname=lambda: types.SimpleNamespace(machine=self.machine, version=self.VERSION)))
         self.stdin = types.SimpleNamespace(read=self.read_char)
 
     def advance(self, us):
@@ -127,7 +138,7 @@ class Bench:
     # every read with zero; 'absent' raises on every transfer, which is the fake's guess at a bus with no device.
     # 'stuck' is a device whose CONFIG reads back the narrow range's 0x0010 whatever was written.
     RAW_SHUNT, RAW_BUS = 32000, 25600  # made up: 10 mV across the shunt (wide range, 312.5 nV) and 5 V on the bus
-    MACHINE = 'Fake Pico W with RP2040'
+    MACHINE = 'Raspberry Pi Pico W with RP2040'  # a candidate string, from MicroPython's source (see PICO_MACHINES)
     VERSION = 'v0.0.0-fake on 2026-01-01'
 
     def read(self, reg):
@@ -208,7 +219,7 @@ class NoSensor(unittest.TestCase):
             self.assertEqual(records[0]['type'], 'start')
             self.assertEqual({k: v for k, v in records[0].items() if k != 't_us'},
                              dict(type='start', sensor=False, levels=dict(heartbeat=1, wake=0, boot=0),
-                                  board=Bench.MACHINE, micropython=Bench.VERSION), ina)
+                                  board=Bench.MACHINE, micropython=Bench.VERSION, **PICO_START), ina)
             self.assertEqual(len(of(records, 'start')), 1)
 
     def test_no_sample_and_no_acquisition_error_is_emitted(self):
@@ -335,7 +346,7 @@ class SensorExpected(unittest.TestCase):
         self.assertEqual({k: v for k, v in start.items() if k != 't_us'},
                          dict(type='start', sensor=True, shunt_ohm=.015, shunt_lsb_v=0.0000003125, period_us=10000,
                               offset_v=0.0, gain=1.0, levels=dict(heartbeat=0, wake=0, boot=0),
-                              board=Bench.MACHINE, micropython=Bench.VERSION))
+                              board=Bench.MACHINE, micropython=Bench.VERSION, **PICO_START))
         self.assertEqual(bench.config_writes, [0x8000, 0x0000])  # reset, then the wide range (issue #119)
         samples = of(records, 'sample')
         self.assertTrue(95 <= len(samples) <= 101, len(samples))
@@ -350,6 +361,66 @@ class SensorExpected(unittest.TestCase):
         self.assertEqual([(e['name'], e['level']) for e in of(records, 'event')], [('heartbeat', 1)])
         self.assertEqual([m['name'] for m in of(records, 'mark')], ['a'])
         self.assertEqual(sorted(bench.pins), [4, 5, ARM, EXTERNAL, HEARTBEAT, WAKE, BOOT])
+
+
+class PerBoard(unittest.TestCase):
+    """Pins and I2C bus come from the board's identity (issue #125); an unknown board is refused before any record."""
+
+    def test_the_pico_family_keeps_the_pico_pins_and_i2c0(self):
+        for machine in PICO_MACHINES:
+            bench, records, raised = run(True, 'present', 300, machine=machine)
+            self.assertIsNone(raised, machine)
+            self.assertEqual(sorted(bench.pins), sorted([4, 5, ARM, EXTERNAL, HEARTBEAT, WAKE, BOOT]), machine)
+            args, kwargs = bench.i2c_args[0]
+            self.assertEqual((args, kwargs['freq']), ((0,), 400000), machine)
+            self.assertEqual((kwargs['sda'].n, kwargs['scl'].n), (4, 5), machine)
+            start = records[0]
+            self.assertEqual((start['board'], start['pin_map']), (machine, 'pico'))
+            self.assertEqual(start['pins'], dict(arm=ARM, external=EXTERNAL, heartbeat=HEARTBEAT, wake=WAKE, boot=BOOT))
+            self.assertEqual(start['i2c'], dict(bus=0, sda=4, scl=5))
+
+    def test_the_feather_gets_i2c1_on_gp2_gp3_and_its_own_gpio(self):
+        f = FEATHER
+        bench, records, raised = run(True, 'present', 300, machine=FEATHER_MACHINE)
+        self.assertIsNone(raised)
+        args, kwargs = bench.i2c_args[0]
+        self.assertEqual((args, kwargs['freq'], kwargs['sda'].n, kwargs['scl'].n), ((1,), 400000, 2, 3))
+        self.assertEqual(sorted(bench.pins), sorted([2, 3, f['arm'], f['external'], f['heartbeat'], f['wake'], f['boot']]))
+        self.assertEqual((bench.pins[f['arm']].mode, bench.pins[f['external']].mode), ('out', 'out'))
+        self.assertEqual({bench.pins[f[k]].mode for k in ('heartbeat', 'wake', 'boot')}, {'in'})
+        start = records[0]
+        self.assertEqual((start['board'], start['pin_map']), (FEATHER_MACHINE, 'feather-rp2040'))
+        self.assertEqual(start['pins'], {k: f[k] for k in ('arm', 'external', 'heartbeat', 'wake', 'boot')})
+        self.assertEqual(start['i2c'], dict(bus=1, sda=2, scl=3))
+        self.assertGreater(len(of(records, 'sample')), 0)
+
+    def test_the_feather_in_no_sensor_mode_opens_no_bus_and_its_commands_drive_its_pins(self):
+        f = FEATHER
+        actions = [(100, level(f['heartbeat'], 1)), (200, typed('ARM_MCU\n')), (900, typed('ARM_PICO 1000\n'))]
+        bench, records, raised = run(False, 'absent', 2500, actions, machine=FEATHER_MACHINE)
+        self.assertIsNone(raised)
+        self.assertEqual(bench.buses, 0)
+        self.assertEqual(sorted(bench.pins), sorted([f['arm'], f['external'], f['heartbeat'], f['wake'], f['boot']]))
+        self.assertEqual([lv for _, lv in bench.pins[f['arm']].history], [1, 0])
+        self.assertEqual([lv for _, lv in bench.pins[f['external']].history], [1, 0])
+        self.assertEqual([(e['name'], e['level']) for e in of(records, 'event', name='heartbeat')], [('heartbeat', 1)])
+        self.assertEqual([e['level'] for e in of(records, 'event', name='wake')], [1, 0])  # the fake's selector A
+        self.assertEqual(records[0]['pin_map'], 'feather-rp2040')
+
+    def test_an_unknown_board_stops_before_any_record_and_claims_no_pin(self):
+        for machine in ('Raspberry Pi Pico2 W with RP2350', 'Adafruit Feather RP2040 with RP2040 ', 'Fake Board', ''):
+            for sensor in (True, False):
+                bench, records, raised = run(sensor, 'present', 300, machine=machine)
+                self.assertIsInstance(raised, RuntimeError, machine)
+                refusal = json.loads(str(raised))
+                self.assertEqual((refusal['refused'], refusal['board']), ('unknown_board', machine))
+                self.assertIn('Adafruit Feather RP2040 with RP2040', refusal['known'])
+                self.assertEqual((records, bench.pins, bench.buses), ([], {}, 0), machine)
+
+    def test_the_known_strings_are_the_table_main_py_has(self):
+        text = MAIN.read_text(encoding='utf-8')
+        for machine in PICO_MACHINES + (FEATHER_MACHINE,):
+            self.assertEqual(text.count("'%s':" % machine), 1, machine)
 
 
 if __name__ == '__main__':

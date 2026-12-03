@@ -1257,6 +1257,7 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **`make gate`**: **PASS**, exit 0, on this branch; the `ci` checks of its pull request are the record of the matrix.
 - **VERIFICATION PENDING (hardware)**: `make upload`, and so `port`: the JSON of `arduino-cli board list` is read as arduino-cli 1.x documents it (`detected_ports[].port`, `protocol`, `properties.serialNumber`, `hardware_id`), not as observed with the UNO Q attached, and which serial number the UNO Q's port reports has not been recorded. `make deps` on a host without the pins was not run.
 - **Not shown**: that the scan finds every private string. It is a set of regular expressions over text; it shows that these forms are absent, not that a record holds nothing private.
+
 ## Mutation checks as a tool (issue #107)
 
 2026-11-29 UTC. New: `tools/mutate.py`; changed: `tools/Makefile` (D58). macOS, host tooling only. **No board, adapter or recorder was reached**, and no file under `targets/` changed.
@@ -1302,6 +1303,7 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **Checked for the same exposure**: `host/cycle.py` runs every command through `Host.run`, which gives the child `subprocess.DEVNULL` when it has nothing to send, and its `adb` and `ssh` calls with a password send it deliberately; `host/concmd.py` runs no adb or ssh. Neither changed.
 - **`make gate`**: **PASS**, exit 0, on this branch; the `ci` checks of its pull request are the record of the matrix.
 - **NOT PERFORMED (hardware)**: `bench.py sudo --via ssh` with `UNOQ_HOST` unset, on the board.
+
 ## The wide shunt range and the Pico W recorder, code halves (issues #119, #118)
 
 2026-12-02 UTC. Changed: `targets/uno-q/firmware/pico2/main.py`, `host/analyze.py`, `tests/test_recorder_modes.py`, `tests/test_window_rules.py`, and the imported `PROCEDURE.md` and `hardware/connections.csv`. macOS, CPython only. **No board, no Pico W, no Pico 2, no INA228 and no wiring was reached**; this is the recorder's source run against stand-ins (D59).
@@ -1322,6 +1324,7 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **Proving the new tests can fail (D5, D58)**: 11 single mutations through `tools/mutate.py --spec ... -k test_recorder_modes`: 10 of 11 killed, one at a time, in a copy of the tree. The survivor, `PINS = BOARD_PINS.get(UNAME.machine, PICO_PINS)` for the plain lookup, is an equivalent mutant: the refusal on the line above makes the default unreachable; the refusal's own mutation (`if False:`) was killed.
 - **`make gate`**: see the pull request's `ci` checks for the named commit; PASS is recorded there, not as a count.
 - **NOT PERFORMED**: everything on a board. The recorder has not run under MicroPython, on a Feather RP2040, a Pico W or a Pico 2; no identity string has been read; no INA228 has answered on the STEMMA QT bus. These are #125's bench half, #8 and #31.
+
 ## #124: audit of the whole git history and of issue and PR text for secrets (2026-12-02)
 
 - **What was checked.** Every blob reachable from any ref (`git rev-list --objects --all`: 150 commits, 886 distinct blobs, remote branches included), with the `tools/scan_trials.py` patterns (MAC, SSH fingerprint, SSH key, `/Users/<name>`), plus a pattern for the board account's password used as a password (near `sudo -S`, `passwd`, `password`, `chpasswd`, or `user:password`). Then all 66 issues and 59 PRs, with comments, reviews, PR commit messages and inline review comments, for the same kinds. Read-only; no board, `adb` or `ssh`. Counts below are by kind and path; no matched text is recorded here.

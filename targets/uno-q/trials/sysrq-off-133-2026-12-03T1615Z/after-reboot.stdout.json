@@ -1,0 +1,1 @@
+{"type": "command_end", "outcome": "completed", "phase": null, "detail": null, "exit_status": 1, "output": ["0", "3\t4\t1\t7", "bc5beb1c-025c-4702-80a4-11911922fc94"], "logged_in": true, "logged_out": true, "interrupt_sent": false, "cleanup": null, "ok": false, "lines": 23, "withheld_lines": 1, "sent": 5, "host_monotonic_ns": 312608158414214}

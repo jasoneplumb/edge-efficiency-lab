@@ -1,0 +1,1 @@
+{"ok": true, "step": "sudo", "via": "adb", "command": ["sh", "-c", "journalctl --list-boots --no-pager | tail -2"], "status": 0, "stdout": " -1 7bdd5153a93a4575a90b636e2f08e87a Thu 2026-12-03 05:07:08 UTC Thu 2026-12-03 16:16:23 UTC\n  0 bc5beb1c025c470280a411911922fc94 Thu 2026-12-03 16:16:25 UTC Thu 2026-12-03 16:16:47 UTC\n", "stderr": "", "password_redacted": false}

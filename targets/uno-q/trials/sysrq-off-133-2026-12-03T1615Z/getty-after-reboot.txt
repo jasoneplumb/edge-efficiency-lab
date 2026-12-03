@@ -1,0 +1,4 @@
+2026-12-03T16:16:56Z
+/sbin/agetty -o -- \u --noreset --noclear - linux
+/sbin/agetty -o -- \u --noreset --noclear 115200 - vt220
+bc5beb1c-025c-4702-80a4-11911922fc94

@@ -1257,6 +1257,7 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **`make gate`**: **PASS**, exit 0, on this branch; the `ci` checks of its pull request are the record of the matrix.
 - **VERIFICATION PENDING (hardware)**: `make upload`, and so `port`: the JSON of `arduino-cli board list` is read as arduino-cli 1.x documents it (`detected_ports[].port`, `protocol`, `properties.serialNumber`, `hardware_id`), not as observed with the UNO Q attached, and which serial number the UNO Q's port reports has not been recorded. `make deps` on a host without the pins was not run.
 - **Not shown**: that the scan finds every private string. It is a set of regular expressions over text; it shows that these forms are absent, not that a record holds nothing private.
+
 ## Mutation checks as a tool (issue #107)
 
 2026-11-29 UTC. New: `tools/mutate.py`; changed: `tools/Makefile` (D58). macOS, host tooling only. **No board, adapter or recorder was reached**, and no file under `targets/` changed.
@@ -1302,6 +1303,7 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **Checked for the same exposure**: `host/cycle.py` runs every command through `Host.run`, which gives the child `subprocess.DEVNULL` when it has nothing to send, and its `adb` and `ssh` calls with a password send it deliberately; `host/concmd.py` runs no adb or ssh. Neither changed.
 - **`make gate`**: **PASS**, exit 0, on this branch; the `ci` checks of its pull request are the record of the matrix.
 - **NOT PERFORMED (hardware)**: `bench.py sudo --via ssh` with `UNOQ_HOST` unset, on the board.
+
 ## The wide shunt range and the Pico W recorder, code halves (issues #119, #118)
 
 2026-12-02 UTC. Changed: `targets/uno-q/firmware/pico2/main.py`, `host/analyze.py`, `tests/test_recorder_modes.py`, `tests/test_window_rules.py`, and the imported `PROCEDURE.md` and `hardware/connections.csv`. macOS, CPython only. **No board, no Pico W, no Pico 2, no INA228 and no wiring was reached**; this is the recorder's source run against stand-ins (D59).
@@ -1322,6 +1324,7 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **Proving the new tests can fail (D5, D58)**: 11 single mutations through `tools/mutate.py --spec ... -k test_recorder_modes`: 10 of 11 killed, one at a time, in a copy of the tree. The survivor, `PINS = BOARD_PINS.get(UNAME.machine, PICO_PINS)` for the plain lookup, is an equivalent mutant: the refusal on the line above makes the default unreachable; the refusal's own mutation (`if False:`) was killed.
 - **`make gate`**: see the pull request's `ci` checks for the named commit; PASS is recorded there, not as a count.
 - **NOT PERFORMED**: everything on a board. The recorder has not run under MicroPython, on a Feather RP2040, a Pico W or a Pico 2; no identity string has been read; no INA228 has answered on the STEMMA QT bus. These are #125's bench half, #8 and #31.
+
 ## #124: audit of the whole git history and of issue and PR text for secrets (2026-12-02)
 
 - **What was checked.** Every blob reachable from any ref (`git rev-list --objects --all`: 150 commits, 886 distinct blobs, remote branches included), with the `tools/scan_trials.py` patterns (MAC, SSH fingerprint, SSH key, `/Users/<name>`), plus a pattern for the board account's password used as a password (near `sudo -S`, `passwd`, `password`, `chpasswd`, or `user:password`). Then all 66 issues and 59 PRs, with comments, reviews, PR commit messages and inline review comments, for the same kinds. Read-only; no board, `adb` or `ssh`. Counts below are by kind and path; no matched text is recorded here.
@@ -1374,3 +1377,12 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **Checked across a reboot.** After `systemctl reboot` (the board's journal lists boot `4b6905fd...` ending 05:07:07 UTC and `7bdd5153...` starting 05:07:08, `sysrq-and-boots.json`; the second is the id `concmd.py` read back after the reboot): the getty's command line held `115200`, the tty read 115200, `kernel.printk` was `3 4 1 7`, and `concmd.py` completed with exit status 0.
 - **Found on the way (#133).** A break on this console arms Magic SysRq: the carriage return after the breaks brought the kernel's SysRq help line. `kernel.sysrq` read `438` (`sysrq-and-boots.json`, from Debian's `/usr/lib/sysctl.d/50-default.conf`, `0x01b6`), which allows reboot, power-off and changing the console log level. Nothing but the help ran; the board did not reboot.
 - **NOT PERFORMED.** What moved the getty to 57600 on 2026-12-03 is not shown; a break from a USB plug of the adapter is the likely cause and was not reproduced. Whether the login-time messages come from an audio service of the session is not shown. A reflash and the files' undo commands were not run.
+
+## #133: Magic SysRq off on the board (2026-12-03)
+
+2026-12-03 16:15 to 16:17 UTC. Unit `2707241677`, image `20251127-441`, USB power, the BugHopper `DP040T7C` on JCTL. Records, and the file byte for byte: `targets/uno-q/trials/sysrq-off-133-2026-12-03T1615Z/` and its `README.txt`.
+
+- **The change (D65).** `/etc/sysctl.d/91-eel-sysrq-off.conf` with `kernel.sysrq = 0`, overriding Debian's `0x01b6` (438); `/proc/sys/kernel/sysrq` read `0` after `sysctl -p`, and the file's SHA-256 on the board equals the committed copy's.
+- **A break followed by `b` no longer reboots the board.** One 0.5 s break, then `b` 1.0 s after it began: the console sent back only the getty's echo of `b`, and over adb 26 s later the boot id was unchanged (`7bdd5153...`, uptime 40117.51 s). Before the change, a break followed by a carriage return had printed the SysRq help line (#130's records); `b` was not tried then, since it would have rebooted the board.
+- **Across a reboot.** After `systemctl reboot` (the journal lists `7bdd5153...` ending 16:16:23 UTC and `bc5beb1c...` beginning 16:16:25), `concmd.py` read `kernel.sysrq` `0` and `kernel.printk` `3 4 1 7` on the new boot, and the console getty ran at `115200`: D64's two settings held as well.
+- **NOT PERFORMED.** The other keys (`o`, a digit) were not sent after a break; `/proc/sysrq-trigger` was not exercised; whether SysRq over the console would have reached a hung kernel, the reason D65 gives for not keeping it as #14's control, was not tried. The stray `b` the test left at the login prompt was erased with Ctrl-U, whose answer is in no trace.

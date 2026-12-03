@@ -1,0 +1,30 @@
+{"type": "start", "adapter_serial": "DP040T7C", "device": "/dev/cu.usbserial-DP040T7C", "baud": 115200, "wall_utc": "2026-12-03T16:16:54Z", "hostname": "uno-q", "user": "arduino", "command": "cat /proc/sys/kernel/sysrq /proc/sys/kernel/printk /proc/sys/kernel/random/boot_id; ps -o args= -C agetty | grep vt220", "nonce": "aac8106e0535974c", "timeout_s": 30, "prompt_timeout_s": 10, "host_monotonic_ns": 312600901137864}
+{"type": "sent", "text": "", "via": "wake", "host_monotonic_ns": 312601106049459}
+{"type": "line", "text": "         Stopping \u001b[0;1;39msession-c1.scope\u001b[0m - Session c1 o\r", "host_monotonic_ns": 312601118496685}
+{"type": "sent", "text": "arduino", "via": "user", "host_monotonic_ns": 312601322416282}
+{"type": "line", "text": "uno-q login: arduino\r", "host_monotonic_ns": 312601342368559}
+{"type": "sent", "text": "[redacted]", "via": "password", "redacted": true, "host_monotonic_ns": 312601722252172}
+{"type": "line", "text": "Password: ", "host_monotonic_ns": 312601742131211}
+{"type": "line", "text": "Linux uno-q 6.16.7-g0dd6551ae96b #1 SMP PREEMPT Tue Sep 23 12:46:06 UTC 2025 aarch64", "host_monotonic_ns": 312601944818080}
+{"type": "line", "text": "", "host_monotonic_ns": 312601944818080}
+{"type": "line", "text": "The programs included with the Debian GNU/Linux system are free software;", "host_monotonic_ns": 312601950458082}
+{"type": "line", "text": "the exact distribution terms for each program are described in the", "host_monotonic_ns": 312601955539243}
+{"type": "line", "text": "individual files in /usr/share/doc/*/copyright.", "host_monotonic_ns": 312601960989704}
+{"type": "line", "text": "", "host_monotonic_ns": 312601960989704}
+{"type": "line", "text": "Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent", "host_monotonic_ns": 312601976055744}
+{"type": "line", "text": "permitted by applicable law.", "host_monotonic_ns": 312601976055744}
+{"type": "sent", "text": "echo \"EEL-\"\"BEGIN-aac8106e0535974c\"; cat /proc/sys/kernel/sysrq /proc/sys/kernel/printk /proc/sys/kernel/random/boot_id; ps -o args= -C agetty | grep vt220; echo \"EEL-\"\"END-aac8106e0535974c:$?\"", "via": "command", "host_monotonic_ns": 312605459788387}
+{"type": "line", "text": "\u001b[?2004harduino@uno-q:~$ echo \"EEL-\"\"BEGIN-aac8106e0535974c\"; cat /proc/sys/kernel/sysrq /proc/sys/kernel/printk /proc/sys/kernel/random/boot_id; ps -o args= -C agetty | grep vt220; echo \"EEL-\"\"END-aac8106e0535974c:$?\"", "host_monotonic_ns": 312605480539216}
+{"type": "line", "text": "\u001b[?2004l\rEEL-BEGIN-aac8106e0535974c", "host_monotonic_ns": 312605495977244}
+{"type": "line", "text": "0", "host_monotonic_ns": 312605495977244}
+{"type": "line", "text": "3\t4\t1\t7", "host_monotonic_ns": 312605495977244}
+{"type": "line", "text": "bc5beb1c-025c-4702-80a4-11911922fc94", "host_monotonic_ns": 312605511819525}
+{"type": "line", "text": "EEL-END-aac8106e0535974c:1", "host_monotonic_ns": 312605544013251}
+{"type": "sent", "text": "exit", "via": "logout", "host_monotonic_ns": 312605544430755}
+{"type": "line", "text": "\u001b[?2004harduino@uno-q:~$ exit", "host_monotonic_ns": 312605559772891}
+{"type": "line", "text": "\u001b[?2004l\rlogout", "host_monotonic_ns": 312605559772891}
+{"type": "line", "text": "\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n\u001b[!p\u001b]104\u0007\u001b[?7h\u001b[6n\u001b[32766;32766H\u001b[6n\r", "host_monotonic_ns": 312607751935424}
+{"type": "line", "text": "Debian GNU/Linux 13 uno-q ttyMSM0", "host_monotonic_ns": 312607751935424}
+{"type": "line", "text": "", "host_monotonic_ns": 312607751935424}
+{"type": "line", "text": null, "withheld": true, "partial": true, "host_monotonic_ns": 312608158138401}
+{"type": "command_end", "outcome": "completed", "phase": null, "detail": null, "exit_status": 1, "output": ["0", "3\t4\t1\t7", "bc5beb1c-025c-4702-80a4-11911922fc94"], "logged_in": true, "logged_out": true, "interrupt_sent": false, "cleanup": null, "ok": false, "lines": 23, "withheld_lines": 1, "sent": 5, "host_monotonic_ns": 312608158414214}

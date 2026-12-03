@@ -1374,6 +1374,7 @@ From this heading on, an entry records the suite as **PASS** on a named commit, 
 - **Checked across a reboot.** After `systemctl reboot` (the board's journal lists boot `4b6905fd...` ending 05:07:07 UTC and `7bdd5153...` starting 05:07:08, `sysrq-and-boots.json`; the second is the id `concmd.py` read back after the reboot): the getty's command line held `115200`, the tty read 115200, `kernel.printk` was `3 4 1 7`, and `concmd.py` completed with exit status 0.
 - **Found on the way (#133).** A break on this console arms Magic SysRq: the carriage return after the breaks brought the kernel's SysRq help line. `kernel.sysrq` read `438` (`sysrq-and-boots.json`, from Debian's `/usr/lib/sysctl.d/50-default.conf`, `0x01b6`), which allows reboot, power-off and changing the console log level. Nothing but the help ran; the board did not reboot.
 - **NOT PERFORMED.** What moved the getty to 57600 on 2026-12-03 is not shown; a break from a USB plug of the adapter is the likely cause and was not reproduced. Whether the login-time messages come from an audio service of the session is not shown. A reflash and the files' undo commands were not run.
+
 ## #133: Magic SysRq off on the board (2026-12-03)
 
 2026-12-03 16:15 to 16:17 UTC. Unit `2707241677`, image `20251127-441`, USB power, the BugHopper `DP040T7C` on JCTL. Records, and the file byte for byte: `targets/uno-q/trials/sysrq-off-133-2026-12-03T1615Z/` and its `README.txt`.

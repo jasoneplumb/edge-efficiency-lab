@@ -2629,6 +2629,7 @@ on the issue. Nothing here has run on a board.
   which removes both files, they must be installed again. Kernel messages
   below `crit` are read with `dmesg`, not on the console. A break still arms
   Magic SysRq (#133), which this decision does not change.
+
 ## D65 — Magic SysRq off on the lab's unit (#133) (2026-12-03)
 
 - **Decision (operator, 2026-12-03).** `kernel.sysrq = 0` on the lab's unit,

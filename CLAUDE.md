@@ -1,6 +1,6 @@
 # edge-efficiency-lab — Project Instructions
 
-Public repository: whole-board DC energy and wake behaviour of edge devices,
+Private repository, to be made public again (D62): whole-board DC energy and wake behaviour of edge devices,
 measured by an instrument separate from the device under test. First target:
 the Arduino UNO Q. `SPEC.md` states the requirements, `docs/IMPLEMENTATION_PLAN.md`
 orders the work, and `docs/VALIDATION.md` is the dated record of what was
@@ -183,7 +183,7 @@ same change.
 - Default branch: `mainline`. Branch prefixes: `feature/`, `fix/`,
   `refactor/`, `docs/`, `test/`. Conventional commits:
   `<type>(<scope>): <description>`.
-- **GitHub repo: Public. Not a template.**
+- **GitHub repo: Private, to be made public again (D62). Not a template.**
 - Create a GitHub issue before starting work, and check for duplicates first.
   Issue titles carry a conventional-commit prefix: `feat(uno-q): ...`,
   `fix(uno-q): ...`.

@@ -2554,3 +2554,31 @@ on the issue. Nothing here has run on a board.
   public. The audit of the full history and of that text is in
   `docs/VALIDATION.md` (#124); what it found is the operator's decision. This
   entry rewrites nothing and changes no visibility.
+
+## D62 — private again, and the history rewritten before it is public again (#124) (2026-12-02)
+
+- **Decision (operator, 2026-12-02).** The repository is made private, its
+  history is rewritten, and the rewritten history is what is made public.
+  This replaces D61's "Public" lines in `CLAUDE.md`; D61 stays as the record
+  of what was observed.
+- **What the rewrite removed, from every commit of `mainline`.** The four MAC
+  addresses of real ESP32 boards that #124's audit found (in `docs/DECISIONS.md`
+  and in benchseed's removed `boards/` files), each replaced by
+  `XX:XX:XX:XX:XX:XX` with its own separator; the macOS home directory that
+  `cycle.py` and a flasher wrote into seven trial records, replaced by `~`; and
+  the operator's e-mail address as commit author, mapped to the GitHub
+  `noreply` address. The made-up values in `tools/scan_trials.py`'s self-test
+  are kept. The trial records so changed are no longer byte for byte what the
+  bench wrote, in that one path prefix only; `scan_trials.py`'s `ACCEPTED`
+  list, which listed them, is empty.
+- **Only `mainline` is carried.** Every pull request was squash-merged, so its
+  branch commits are not in `mainline`; they are not in the rewritten history.
+  Commit hashes changed: the three of `mainline` that `docs/VALIDATION.md` cites
+  are rewritten to their new values, and the two branch commits it cites are
+  marked as not carried.
+- **Why a new repository, not a force-push.** GitHub keeps every pull
+  request's commits under `refs/pull/*`, which a push cannot remove, so the old
+  commits would stay readable from each pull request page. The rewritten history
+  goes to a new repository; the original stays private.
+- **Not changed.** The board account's password (#124's third item) is a
+  separate decision.

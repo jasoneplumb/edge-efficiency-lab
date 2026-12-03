@@ -19,12 +19,11 @@ finding names its file, line and kind, and never the text it matched.
     scan_trials.py --selftest      each kind is planted and must be found;
                                    exit 0 iff every planted fault is found
 
-ACCEPTED lists the findings already in the tree when this check was added,
-by file, kind and count: eight home paths that cycle.py and a flasher wrote
-into their records. They are kept as received rather than edited (a record
-is a diff against what the bench wrote), and listed so that a new one fails.
-A count that no longer matches, higher or lower, fails too, so the list
-stays exact.
+ACCEPTED lists findings kept in the tree on purpose, by file, kind and
+count, so that a new one fails. A count that no longer matches, higher or
+lower, fails too, so the list stays exact. It is empty: the eight home paths
+that cycle.py and a flasher wrote into their records, listed here when the
+check was added, were replaced by `~` when the history was rewritten (D62).
 
 A regular expression over text: it shows that these forms are absent, not
 that a record holds nothing private. In CI $UNOQ_SUDO is unset, so the
@@ -54,15 +53,7 @@ PATTERNS = (
 )
 
 # (path from the repository root, kind): count, found when this check was added.
-ACCEPTED = {
-    ("targets/uno-q/trials/cycle-2026-11-16T170318Z-s2idle-x10/summary.json", "home-path"): 1,
-    ("targets/uno-q/trials/cycle-2026-11-16T171521Z-s2idle-x100/summary.json", "home-path"): 1,
-    ("targets/uno-q/trials/cycle-2026-11-17T055519Z-ssh-mcuwake-x10/stdout.txt", "home-path"): 1,
-    ("targets/uno-q/trials/cycle-2026-11-17T055519Z-ssh-mcuwake-x10/summary.json", "home-path"): 1,
-    ("targets/uno-q/trials/cycle-2026-11-17T182712Z-ssh-serial-x2/stdout.txt", "home-path"): 1,
-    ("targets/uno-q/trials/cycle-2026-11-17T182712Z-ssh-serial-x2/summary.json", "home-path"): 1,
-    ("targets/uno-q/trials/image-survey-2026-11-18/survey.log", "home-path"): 2,
-}
+ACCEPTED = {}
 
 
 class Refusal(Exception):

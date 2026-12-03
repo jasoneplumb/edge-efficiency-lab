@@ -1,0 +1,73 @@
+{
+ "trace": "targets/uno-q/trials/feather-recorder-31-8-2026-12-03T1635Z/sensor.ndjson",
+ "types": {
+  "parse_error": 2,
+  "start": 1,
+  "sample": 3842,
+  "event/wake": 1329,
+  "event/heartbeat": 663,
+  "event/boot": 323,
+  "mark": 2,
+  "capture_end": 1
+ },
+ "start": {
+  "period_us": 10000,
+  "shunt_lsb_v": 3.125e-07,
+  "sensor": true,
+  "t_us": 12172,
+  "type": "start",
+  "i2c": {
+   "bus": 1,
+   "scl": 3,
+   "sda": 2
+  },
+  "shunt_ohm": 0.015,
+  "offset_v": 0.0,
+  "micropython": "v1.29.0 on 2026-08-24 (GNU 16.1.0 MinSizeRel)",
+  "board": "Adafruit Feather RP2040 with RP2040",
+  "gain": 1.0,
+  "pin_map": "feather-rp2040",
+  "levels": {
+   "heartbeat": 0,
+   "wake": 0,
+   "boot": 0
+  },
+  "pins": {
+   "external": 7,
+   "arm": 6,
+   "heartbeat": 8,
+   "boot": 10,
+   "wake": 9
+  }
+ },
+ "window_s": 60.015793,
+ "samples": 3551,
+ "expected_at_10ms": 6001,
+ "seq_span": 6000,
+ "missed_in_window": 2449,
+ "errors_in_window": 0,
+ "acq_errors": 0,
+ "period_us": {
+  "mean": 16897.86056338028,
+  "median": 16712.0,
+  "stdev": 2797.736908871464,
+  "min": 10906,
+  "p05": 13007,
+  "p95": 22934,
+  "max": 31477
+ },
+ "sample_to_conversion_end_us": {
+  "median": 4045,
+  "max": 10020
+ },
+ "shunt_raw": {
+  "min": -25,
+  "max": 21,
+  "mean": -3.5573078006195438
+ },
+ "bus_v": {
+  "min": 0.0,
+  "max": 0.008984375
+ },
+ "saturated": 0
+}

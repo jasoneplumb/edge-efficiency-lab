@@ -18,6 +18,7 @@ UNAME = os.uname()
 # Pins per board (issue #125), keyed by os.uname().machine, which MicroPython's rp2 port builds as
 # MICROPY_HW_BOARD_NAME + " with " + MICROPY_HW_MCU_NAME. The strings are read from MicroPython's source,
 # CANDIDATES until each is read on its board; a board whose string is not here is refused, never given another's pins.
+# Read on its board: the Feather's, under MicroPython v1.29.0 on 2026-12-03 (issue #125). The Pico family's are not.
 # 'i2c' is (bus, SDA, SCL); the rest are GPIO numbers. Pico family: header pins. Feather: its STEMMA QT bus and D4-D10.
 PICO_PINS = dict(pin_map='pico', i2c=(0, 4, 5), arm=14, external=15, heartbeat=16, wake=17, boot=18)
 FEATHER_PINS = dict(pin_map='feather-rp2040', i2c=(1, 2, 3), arm=6, external=7, heartbeat=8, wake=9, boot=10)

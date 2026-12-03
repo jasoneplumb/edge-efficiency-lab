@@ -1,0 +1,1 @@
+{"ok": true, "step": "sudo", "via": "adb", "command": ["stty", "-F", "/dev/ttyMSM0", "speed"], "status": 0, "stdout": "115200\n", "stderr": "", "password_redacted": false}

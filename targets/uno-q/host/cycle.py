@@ -108,7 +108,6 @@ import json
 import math
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -134,9 +133,20 @@ VOL_DOWN_DEFAULT_MS = 200
 LATE_S = 1.0         # a pulse not started within this of its time is not sent: a candidate, as is the margin
 PULSE_CAP_S = 15     # for one bughopper.py run: its worst case is about 8 transfers of 1 s and the pulse itself
 WAKE_SOURCE = 'host_timed_vol_down'
-HOST_SLEPT_S = 5.0   # wall clock less monotonic, since a trial or a settling time began, that is a sleep: a candidate
 AC_003 = ('a wake by a VOL_DOWN pulse the host timed counts toward AC-003 (D52), which also needs a valid energy window; '
           'this run measures no energy, so it does not meet AC-003 and claims nothing toward it')
+
+
+def _hostsleep():
+    """host/hostsleep.py beside this file (#146): capture.py takes the same assertion and watch, not a copy."""
+    spec = importlib.util.spec_from_file_location('eel_hostsleep_for_cycle', str(HERE / 'hostsleep.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+hostsleep = _hostsleep()
+HOST_SLEPT_S = hostsleep.HOST_SLEPT_S  # since a trial or a settling time began
 
 
 class Result:
@@ -173,31 +183,13 @@ class Host:
         return time.time()
 
     def hold_awake(self):
-        """Take an idle-sleep assertion for this process, on macOS. What was done, for the summary."""
-        if sys.platform != 'darwin':
-            return {'held': False, 'by': None, 'detail': 'not macOS: no sleep assertion is taken'}
-        tool = shutil.which('caffeinate')
-        if not tool:
-            return {'held': False, 'by': None, 'detail': 'caffeinate is not on PATH'}
-        argv = [tool, '-i', '-w', str(os.getpid())]  # -w: it ends with this process, however this process ends
-        try:
-            self.awake = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                          stderr=subprocess.DEVNULL)
-        except OSError as e:
-            return {'held': False, 'by': None, 'detail': '%s: %s' % (type(e).__name__, e)}
-        if self.awake.poll() is not None:
-            status, self.awake = self.awake.returncode, None
-            return {'held': False, 'by': ' '.join(argv), 'detail': 'caffeinate exited at once, status %s' % status}
-        return {'held': True, 'by': ' '.join(argv), 'detail': None}
+        """Take an idle-sleep assertion for this process, on macOS (hostsleep.hold). What was done, for the summary."""
+        self.awake, held = hostsleep.hold()
+        return held
 
     def release_awake(self):
-        if self.awake is not None:
-            self.awake.terminate()
-            try:
-                self.awake.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.awake.kill()
-            self.awake = None
+        hostsleep.release(self.awake)
+        self.awake = None
 
     def sleep(self, seconds):
         time.sleep(seconds)
@@ -234,22 +226,15 @@ class HostSlept(Exception):
                 % (self.parted_s, since, HOST_SLEPT_S))
 
 
-class Watch:
-    """time.monotonic() held against the wall clock, from a reset: whether the host slept in between (#100)."""
+class Watch(hostsleep.Watch):
+    """The host's two clocks, as `host` reads them, from a reset: whether the host slept in between (#100)."""
 
     def __init__(self, host):
-        self.host = host
-        self.reset()
-
-    def reset(self):
-        self.mono, self.wall = self.host.now(), self.host.wall()
-
-    def parted(self):
-        return (self.host.wall() - self.wall) - (self.host.now() - self.mono)
+        super().__init__(lambda: host.now(), lambda: host.wall())
 
     def check(self, phase):
-        parted = self.parted()
-        if abs(parted) > HOST_SLEPT_S:
+        parted = self.slept()
+        if parted is not None:
             raise HostSlept(phase, parted)
 
 

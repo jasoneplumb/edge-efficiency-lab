@@ -29,7 +29,9 @@ class Capture:
     def __init__(self, mode):
         self.dir = tempfile.TemporaryDirectory()
         self.trace = pathlib.Path(self.dir.name) / 'trace.ndjson'
-        env = dict(os.environ, FAKE_SERIAL_MODE=mode, PYTHONPATH=str(HERE / 'fake_serial'))
+        # PATH is only the run's own empty directory, so no caffeinate is found and none is run (#146): the capture
+        # goes on with no sleep assertion. sys.executable is absolute and capture.py runs no other program.
+        env = dict(os.environ, FAKE_SERIAL_MODE=mode, PYTHONPATH=str(HERE / 'fake_serial'), PATH=self.dir.name)
         self.proc = subprocess.Popen(
             [sys.executable, str(CAPTURE), '--port', 'fake', '--out', str(self.trace)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)

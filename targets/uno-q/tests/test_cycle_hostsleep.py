@@ -263,13 +263,14 @@ class TheSleepAssertion(HostSleepTest):
 
 
 class TheRealHostsAssertion(unittest.TestCase):
-    """cycle.Host's hold_awake() with the process and the lookup replaced: no caffeinate is run."""
+    """cycle.Host's hold_awake(), which is host/hostsleep.py's hold() (#146), with the process and the lookup replaced:
+    no caffeinate is run."""
 
     def hold(self, platform='darwin', which='/usr/bin/caffeinate', popen=None):
         host = cycle.Host()
-        with mock.patch.object(cycle.sys, 'platform', platform), \
-                mock.patch.object(cycle.shutil, 'which', return_value=which), \
-                mock.patch.object(cycle.subprocess, 'Popen', popen or mock.Mock()) as p:
+        with mock.patch.object(cycle.hostsleep.sys, 'platform', platform), \
+                mock.patch.object(cycle.hostsleep.shutil, 'which', return_value=which), \
+                mock.patch.object(cycle.hostsleep.subprocess, 'Popen', popen or mock.Mock()) as p:
             return host, host.hold_awake(), p
 
     def test_on_macos_caffeinate_waits_on_this_process(self):

@@ -173,6 +173,27 @@ def record(**fields):
     return (json.dumps(fields) + '\n').encode()
 
 
+NOT_HELD = {'held': False, 'by': None, 'detail': 'a stand-in: none taken'}
+
+
+class Slept:
+    """Stands in for hostsleep.Watch (#146): slept() reports plan[n] after the n-th read of the port, 1-based, and
+    None otherwise. A made-up sleep: no clock is moved and the host running the tests does not sleep."""
+
+    def __init__(self, plan):
+        self.plan, self.reads, self.resets = dict(plan), 0, 0
+
+    def __call__(self):  # capture.py builds its Watch with no argument
+        return self
+
+    def slept(self):
+        self.reads += 1
+        return self.plan.get(self.reads)
+
+    def reset(self):
+        self.resets += 1
+
+
 class CaptureCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -181,19 +202,27 @@ class CaptureCase(unittest.TestCase):
         # capture.main() installs its own SIGINT handler; give the test runner its own back.
         self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
 
-    def run_capture(self, chunks, port=None, say=b'', reason='stdin_closed', status=0):
+    def run_capture(self, chunks, port=None, say=b'', reason='stdin_closed', status=0, held=None, watch=None):
         """Run capture.main() over the chunks. Returns (trace records, records echoed to the operator).
 
-        Both are returned without the final `capture_end` record, which is checked here.
+        Both are returned without the final `capture_end` record, which is checked here. No caffeinate is run:
+        hostsleep's hold() and release() are stand-ins, hold() answering `held` (none held by default), and
+        its Watch is `watch`, by default one that never reports a sleep (#146). `self.stderr` keeps what the
+        operator was told.
         """
         port = port or FakePort(chunks)
+        held = held or NOT_HELD
         # A port whose read fails never releases the stand-in operator; let that thread go when the test is over.
         self.addCleanup(port.drained.set)
-        echoed = io.StringIO()
+        echoed, self.stderr = io.StringIO(), io.StringIO()
+        self.keeper = object()
         with mock.patch.object(fake_serial, 'Serial', port, create=True), \
                 mock.patch.object(sys, 'argv', ['capture.py', '--port', 'fake', '--out', str(self.out)]), \
                 mock.patch.object(sys, 'stdin', Operator(port, say)), \
-                contextlib.redirect_stdout(echoed), contextlib.redirect_stderr(io.StringIO()):
+                mock.patch.object(capture.hostsleep, 'hold', return_value=(self.keeper, held)) as self.hold, \
+                mock.patch.object(capture.hostsleep, 'release') as self.release, \
+                mock.patch.object(capture.hostsleep, 'Watch', watch or Slept({})), \
+                contextlib.redirect_stdout(echoed), contextlib.redirect_stderr(self.stderr):
             main_status = capture.main()
         self.assertEqual(port.chunks, [])
         trace = [json.loads(line) for line in self.out.read_text().splitlines()]
@@ -201,7 +230,10 @@ class CaptureCase(unittest.TestCase):
         end = trace.pop()
         self.assertEqual((end['type'], end['reason'], main_status), ('capture_end', reason, status))
         self.assertEqual(end['detail'] is None, status == 0)
+        self.assertEqual(end['sleep_assertion'], held)
         self.assertEqual(echoed.pop(), end)
+        self.hold.assert_called_once_with()
+        self.release.assert_called_once_with(self.keeper)
         return trace, echoed
 
     def assert_whole_samples_then(self, trace, last):
@@ -412,11 +444,15 @@ class Refused(CaptureCase):
     """A capture that cannot begin: one JSON object on stdout, exit status 2, no trace written (issue #24)."""
 
     def refused(self, port, out=None):
-        """Run capture.main() to its refusal. Returns the one JSON object it printed; a refusal that raises fails here."""
+        """Run capture.main() to its refusal. Returns the one JSON object it printed; a refusal that raises fails here.
+
+        A capture that cannot begin takes no sleep assertion (#146): a hold() here fails the test.
+        """
         printed = io.StringIO()
         with mock.patch.object(fake_serial, 'Serial', port, create=True), \
                 mock.patch.object(sys, 'argv', ['capture.py', '--port', 'fake', '--out', str(out or self.out)]), \
                 mock.patch.object(sys, 'stdin', io.StringIO('')), \
+                mock.patch.object(capture.hostsleep, 'hold', side_effect=AssertionError('held for a refusal')), \
                 contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
             status = capture.main()
         self.assertEqual(status, 2)
@@ -464,6 +500,54 @@ class Refused(CaptureCase):
         with self.assertRaises(RuntimeError):
             self.refused(broken)
         self.assertFalse(self.out.exists())
+
+
+class HostSleep(CaptureCase):
+    """The bench host's sleep (#146), against a stand-in Watch and stand-in hold() and release(): no caffeinate is
+    run, no clock is moved, and the host running the tests does not sleep."""
+
+    HELD = {'held': True, 'by': '/usr/bin/caffeinate -i -w 4242', 'detail': None}
+
+    def test_a_sleep_during_a_read_is_written_before_what_that_read_returned(self):
+        watch = Slept({2: 600.12345})
+        chunks = [record(type='sample', t_us=n, seq=n) for n in (1, 2, 3)]
+        trace, echoed = self.run_capture(chunks, watch=watch)
+        self.assertEqual([(r['type'], r.get('seq')) for r in trace],
+                         [('sample', 1), ('host_slept', None), ('sample', 2), ('sample', 3)])
+        slept = trace[1]
+        self.assertEqual(slept['parted_s'], 600.123)
+        self.assertIn('host_monotonic_ns', slept)
+        self.assertNotIn('t_us', slept, 'the host has no time on the recorder clock to give it')
+        self.assertEqual(echoed, [slept], 'the operator is told; samples are not echoed')
+        self.assertEqual(watch.resets, watch.reads, 'each read is judged on its own')
+
+    def test_a_wall_clock_set_back_is_written_too(self):
+        trace, _ = self.run_capture([record(type='mark', name='a', t_us=1)], watch=Slept({1: -3600.0}))
+        self.assertEqual([(r['type'], r.get('parted_s')) for r in trace], [('host_slept', -3600.0), ('mark', None)])
+
+    def test_capture_end_says_the_assertion_was_held_and_the_operator_is_not_warned(self):
+        self.run_capture([record(type='mark', name='a', t_us=1)], held=self.HELD)  # run_capture checks capture_end
+        self.assertNotIn('No sleep assertion', self.stderr.getvalue())
+
+    def test_one_not_held_is_a_warning_and_the_capture_goes_on(self):
+        trace, _ = self.run_capture([record(type='mark', name='a', t_us=1)])
+        self.assertEqual([r['type'] for r in trace], ['mark'])
+        self.assertIn('No sleep assertion is held (a stand-in: none taken)', self.stderr.getvalue())
+
+    def test_the_watch_parts_on_either_side_of_its_bound(self):
+        hostsleep = capture.hostsleep
+        clocks = {'now': 100.0, 'wall': 5000.0}
+        watch = hostsleep.Watch(lambda: clocks['now'], lambda: clocks['wall'])
+        for wall_ahead, slept in ((hostsleep.HOST_SLEPT_S - 0.5, None), (hostsleep.HOST_SLEPT_S + 0.5, True),
+                                  (-(hostsleep.HOST_SLEPT_S + 0.5), True)):
+            watch.reset()
+            clocks['now'] += 1.0
+            clocks['wall'] += 1.0 + wall_ahead
+            got = watch.slept()
+            if slept:
+                self.assertAlmostEqual(got, wall_ahead, places=9)
+            else:
+                self.assertIsNone(got, wall_ahead)
 
 
 if __name__ == '__main__':

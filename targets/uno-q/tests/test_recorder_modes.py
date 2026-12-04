@@ -53,7 +53,8 @@ class Done(BaseException):
 class Bench:
     """What main.py imports, and a clock in microseconds that moves only when the script reads it or sleeps."""
 
-    def __init__(self, ina, stop_us, actions=(), levels=None, selector_a=True, raw_shunt=None, machine=None):
+    def __init__(self, ina, stop_us, actions=(), levels=None, selector_a=True, raw_shunt=None, machine=None,
+                 faults=None, adc_unreadable=False):
         self.machine = self.MACHINE if machine is None else machine
         self.i2c_args = []
         self.external_pin, self.wake_pin = (FEATHER['external'], FEATHER['wake']) if 'Feather' in self.machine else (EXTERNAL, WAKE)
@@ -71,6 +72,11 @@ class Bench:
         self.ina = ina
         self.config = 0
         self.ready = False
+        self.adc_config = 0
+        self.triggers = 0
+        self.faults = faults or {}  # trigger ordinal (0-based) -> 'deaf' (taken, never ready) or 'lost' (not taken)
+        self.adc_unreadable = adc_unreadable  # a read of ADC_CONFIG raises, as a failed I2C transfer would
+        self.diag_reads = []  # every DIAG_ALRT value the fake answered, in order
         bench = self
 
         class Pin:
@@ -147,8 +153,16 @@ class Bench:
         if self.ina == 'other':
             return 0
         if reg == 0x0b:
+            # Bit 1 is CNVRF, cleared by the read (S4 7.3.4). Bits 15-2 carry a made-up tag, the read's ordinal, so a
+            # test can tell which read a recorded value came from; main.py tests bit 1 only.
             ready, self.ready = self.ready, False
-            return 2 if ready else 0
+            value = ((len(self.diag_reads) + 1) << 2) & 0xFFFC | (2 if ready else 0)
+            self.diag_reads.append(value)
+            return value
+        if reg == 0x01:
+            if self.adc_unreadable:
+                raise OSError(5)
+            return self.adc_config
         if reg == 0x00 and self.ina == 'stuck':
             return 0x0010
         return {0x3e: 0x5449, 0x3f: 0x2281, 0x00: self.config, 0x04: (self.raw_shunt & 0xFFFFF) << 4,
@@ -161,7 +175,14 @@ class Bench:
             self.config_writes.append(value)
             self.config = 0 if value & 0x8000 else value
         elif reg == 0x01 and value >> 12:
-            self.ready = True
+            fault = self.faults.get(self.triggers)
+            self.triggers += 1
+            if fault != 'lost':
+                self.adc_config = value
+            if fault is None:
+                self.ready = True
+        elif reg == 0x01:
+            self.adc_config = value
 
 
 def level(pin, v):
@@ -367,6 +388,63 @@ class SensorExpected(unittest.TestCase):
         self.assertEqual([(e['name'], e['level']) for e in of(records, 'event')], [('heartbeat', 1)])
         self.assertEqual([m['name'] for m in of(records, 'mark')], ['a'])
         self.assertEqual(sorted(bench.pins), [4, 5, ARM, EXTERNAL, HEARTBEAT, WAKE, BOOT])
+
+
+class ConversionTimeout(unittest.TestCase):
+    """Issue #141: a conversion whose ready flag never comes is an acq_error that says what the sensor read.
+
+    The fake decides which trigger fails and how; nothing here says why a real INA228 on a Feather times out.
+    """
+
+    ADC = 0x3B40  # main.py's triggered bus and shunt, 1052 us each (VALIDATION.md, table 7-6)
+
+    def timeout(self, **kwargs):
+        bench, records, raised = run(True, 'present', 200, **kwargs)
+        self.assertIsNone(raised)
+        errors = of(records, 'acq_error')
+        self.assertEqual(len(errors), 1, errors)
+        return bench, records, errors[0]
+
+    def test_a_trigger_taken_and_never_ready_records_each_diag_read_and_the_config(self):
+        bench, records, e = self.timeout(faults={3: 'deaf'})
+        self.assertEqual((e['error'], e['seq'], e['adc_config_written'], e['adc_config']),
+                         ('conversion timeout', 3, self.ADC, self.ADC))
+        # Which reads they were, by the fake's tags: the one before the trigger, the last poll, and one after.
+        reads = bench.diag_reads
+        i = reads.index(e['diag_before'])
+        self.assertEqual(reads[i + e['polls']], e['diag'])
+        self.assertEqual(reads[i + e['polls'] + 1], e['diag_after'])
+        self.assertEqual([r & 2 for r in reads[i + 1:i + e['polls'] + 2]], [0] * (e['polls'] + 1))
+        self.assertGreater(e['waited_us'], 6000)
+        self.assertLess(e['waited_us'], 6500)
+        self.assertGreaterEqual(e['polls'], 50)  # 6 ms of 100 us polls
+        # Counted and not bridged: the slot is lost, the next samples carry the error count, the sequence goes on.
+        samples = of(records, 'sample')
+        self.assertNotIn(3, [s['seq'] for s in samples])
+        self.assertEqual({s['errors'] for s in samples if s['seq'] > 3}, {1})
+        self.assertEqual({s['errors'] for s in samples if s['seq'] < 3}, {0})
+
+    def test_a_first_trigger_write_that_did_not_take_reads_back_as_the_shutdown_config(self):
+        # Only the first: every trigger writes the same word, so a later lost write reads back as its predecessor's
+        # (the next test). The readback does show a device that reset, whose ADC_CONFIG would be its reset value.
+        _, _, e = self.timeout(faults={0: 'lost'})
+        self.assertEqual((e['seq'], e['adc_config_written'], e['adc_config']), (0, self.ADC, 0x0000))
+
+    def test_a_later_trigger_write_that_did_not_take_is_not_told_apart_by_the_readback(self):
+        _, _, e = self.timeout(faults={2: 'lost'})
+        self.assertEqual((e['seq'], e['adc_config']), (2, self.ADC))
+
+    def test_a_read_after_the_timeout_that_fails_is_null_and_the_record_is_still_the_timeouts(self):
+        _, _, e = self.timeout(faults={1: 'deaf'}, adc_unreadable=True)
+        self.assertEqual((e['error'], e['seq'], e['adc_config']), ('conversion timeout', 1, None))
+        self.assertIsInstance(e['diag_after'], int)
+
+    def test_any_other_failure_keeps_its_message_and_gets_no_diag_fields(self):
+        _, records, raised = run(True, 'present', 200, actions=[(100, lambda b: setattr(b, 'ina', 'absent'))])
+        self.assertIsNone(raised)
+        errors = of(records, 'acq_error')
+        self.assertTrue(errors)
+        self.assertEqual({tuple(sorted(e)) for e in errors}, {('error', 'seq', 't_us', 'type')})
 
 
 class PullDowns(unittest.TestCase):

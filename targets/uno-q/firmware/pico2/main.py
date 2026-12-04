@@ -56,6 +56,9 @@ def signed20(v):
 last_tick = time.ticks_us()
 clock = 0
 
+class ConversionTimeout(Exception):
+    pass  # args: DIAG_ALRT before the trigger, at the last poll, the poll count and the time waited (issue #141)
+
 def now():
     global last_tick, clock
     t = time.ticks_us()
@@ -147,17 +150,30 @@ while True:
     next_sample += (skipped+1)*PERIOD_US
     try:
         # Read DIAG first to clear stale conversion-ready indication.
-        rd(0x0b, 2)
+        diag_before = rd(0x0b, 2)
         wr(0x01, ADC)
-        start = now()
-        while not (rd(0x0b, 2) & 2):
-            if now()-start > 6000: raise RuntimeError('conversion timeout')
+        start = now(); polls = 0
+        while True:
+            diag = rd(0x0b, 2); polls += 1
+            if diag & 2: break
+            waited = now()-start
+            if waited > 6000: raise ConversionTimeout(diag_before, diag, polls, waited)
             time.sleep_us(100)
         # Single-shot registers stay fixed until next trigger.
         raw_s = signed20(rd(0x04, 3)); raw_b = rd(0x05, 3) >> 4
         # Raw codes only (D66): one float turned into text costs about 2.2 ms on an RP2040, three of them most of the
         # 10 ms period (#8). The host computes volts, amperes and watts from these codes and the start record's constants.
         print(SAMPLE % (now(), seq, raw_s, raw_b, missed, errors, 'true' if abs(raw_s) >= SHUNT_OVER else 'false', start))
+    except ConversionTimeout as e:
+        # What the sensor says when the flag never came (#141): diag_after shows a flag late rather than never set;
+        # adc_config shows a device that reset (its reset value) or a first trigger not taken, not a later one, which
+        # reads back as the identical word before it. Two more reads, on this path only; a failed one is null.
+        errors += 1; after = {}; diag_before, diag, polls, waited = e.args
+        for k, reg in (('diag_after', 0x0b), ('adc_config', 0x01)):
+            try: after[k] = rd(reg, 2)
+            except Exception: after[k] = None
+        emit('acq_error', seq=seq, error='conversion timeout', diag_before=diag_before, diag=diag, polls=polls,
+             waited_us=waited, adc_config_written=ADC, **after)
     except Exception as e:
         errors += 1; emit('acq_error', seq=seq, error=str(e))
     seq += 1

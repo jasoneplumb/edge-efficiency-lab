@@ -1,0 +1,231 @@
+{
+ "trace": {
+  "name": "sensor.ndjson",
+  "bytes": 307907318,
+  "sha256": "6effd91d15b67a99a57dcf8da92cba61c6f188ce9ea6e77f610ee20ed5e6b268",
+  "lines": 1545101
+ },
+ "records": {
+  "acq_error": 343,
+  "capture_end": 1,
+  "mark": 1,
+  "parse_error": 2,
+  "sample": 1544753,
+  "start": 1
+ },
+ "start_records": 1,
+ "end": {
+  "type": "capture_end",
+  "reason": "recorder_lost",
+  "detail": "SerialException: read failed: [Errno 6] Device not configured",
+  "sleep_assertion": {
+   "held": true,
+   "by": "/usr/bin/caffeinate -i -w 45443",
+   "detail": null
+  },
+  "host_monotonic_ns": 32433746605292
+ },
+ "marks": {
+  "s": 3770583
+ },
+ "first_sample": {
+  "seq": 0,
+  "conversion_start_us": 31443
+ },
+ "last_sample": {
+  "seq": 1545095,
+  "t_us": 15450982514
+ },
+ "slots": 1545096,
+ "samples": 1544753,
+ "missed": 0,
+ "saturated_samples": 0,
+ "seq_faults": 0,
+ "error_counter_faults": 0,
+ "slots_expected_from_clock": 1545096,
+ "record_period_us": {
+  "n": 1544409,
+  "min": 7823,
+  "p01": 9456,
+  "median": 9736,
+  "mean": 9998.3,
+  "p99": 11354,
+  "p999": 15575,
+  "max": 17253
+ },
+ "conversion_start_period_us": {
+  "n": 1544409,
+  "min": 7780,
+  "p01": 9453,
+  "median": 9723,
+  "mean": 9998.3,
+  "p99": 11376,
+  "p999": 15548,
+  "max": 17246
+ },
+ "conversion_start_across_an_error_us": {
+  "n": 343,
+  "min": 25001,
+  "p01": 25224,
+  "median": 27387,
+  "mean": 27658.2,
+  "p99": 29672,
+  "p999": 29990,
+  "max": 29990
+ },
+ "record_periods_over_us": {
+  "11000": 242232,
+  "15000": 5311,
+  "20000": 0,
+  "25000": 0
+ },
+ "trigger_to_record_us": {
+  "n": 1544753,
+  "min": 3130,
+  "p01": 3258,
+  "median": 3453,
+  "mean": 3454.3,
+  "p99": 3605,
+  "p999": 8299,
+  "max": 9425
+ },
+ "samples_over_long_us": {
+  "long_us": 6000,
+  "n": 1716,
+  "slots_between": {
+   "n": 1715,
+   "min": 238,
+   "p01": 238,
+   "median": 716,
+   "mean": 900.3,
+   "p99": 3341,
+   "p999": 7147,
+   "max": 7482
+  }
+ },
+ "host_gap_between_records_us": {
+  "n": 1545099,
+  "min": 14,
+  "p01": 18,
+  "median": 71,
+  "mean": 9999.8,
+  "p99": 201780,
+  "p999": 203218,
+  "max": 312352
+ },
+ "host_less_board_s": 0.209,
+ "end_after_last_sample_host_s": 9.57,
+ "timeout_rate": {
+  "errors": 343,
+  "span_s": 15450.951,
+  "per_slot": 0.00022199267877206336,
+  "per_hour": 79.92,
+  "per_hour_95": [
+   71.68,
+   88.84
+  ],
+  "mean_s_between": 45.0,
+  "between_s": {
+   "n": 342,
+   "min": 2.389,
+   "p01": 4.768,
+   "median": 23.87,
+   "mean": 45.0,
+   "p99": 217.19,
+   "p999": 442.46,
+   "max": 442.46
+  },
+  "between_cv": 1.201
+ },
+ "error_free_windows_s": {
+  "10": {
+   "windows": 1545,
+   "without_error": 1224,
+   "expected_if_poisson": 1237.4
+  },
+  "60": {
+   "windows": 257,
+   "without_error": 78,
+   "expected_if_poisson": 67.8
+  },
+  "300": {
+   "windows": 51,
+   "without_error": 0,
+   "expected_if_poisson": 0.1
+  },
+  "600": {
+   "windows": 25,
+   "without_error": 0,
+   "expected_if_poisson": 0.0
+  }
+ },
+ "waited_us": {
+  "n": 343,
+  "min": 6231,
+  "p01": 6254,
+  "median": 6489,
+  "mean": 6707.6,
+  "p99": 7449,
+  "p999": 7528,
+  "max": 7528
+ },
+ "waited_us_by_polls": {
+  "1": {
+   "n": 249,
+   "min": 6231,
+   "p01": 6245,
+   "median": 6476,
+   "mean": 6466.0,
+   "p99": 6533,
+   "p999": 6542,
+   "max": 6542
+  },
+  "2": {
+   "n": 90,
+   "min": 6920,
+   "p01": 6920,
+   "median": 7356,
+   "mean": 7342.4,
+   "p99": 7521,
+   "p999": 7521,
+   "max": 7521
+  },
+  "3": {
+   "n": 4,
+   "min": 7419,
+   "p01": 7419,
+   "median": 7432,
+   "mean": 7462.5,
+   "p99": 7528,
+   "p999": 7528,
+   "max": 7528
+  }
+ },
+ "error_field_values": {
+  "error": {
+   "conversion timeout": 343
+  },
+  "diag_before": {
+   "1": 343
+  },
+  "diag": {
+   "1": 343
+  },
+  "diag_after": {
+   "3": 343
+  },
+  "adc_config": {
+   "15168": 343
+  },
+  "adc_config_written": {
+   "15168": 343
+  }
+ },
+ "errors_per_hour_of_board_clock": {
+  "0": 55,
+  "1": 41,
+  "2": 64,
+  "3": 147,
+  "4": 36
+ }
+}

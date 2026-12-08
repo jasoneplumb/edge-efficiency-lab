@@ -1,0 +1,1 @@
+{"slow_slots": 1184, "by_kind": {"error": 63, "late_trigger": 815, "long_sample": 306}, "slots": 329120, "spacing_slots": {"min": 18, "p01": 234, "median": 235, "p99": 1116, "max": 1670}, "spacings_within_5_percent_of_n_medians": {"1": 944, "6": 4, "neither": 235}}

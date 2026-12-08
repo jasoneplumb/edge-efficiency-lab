@@ -36,7 +36,9 @@ verdict was reported at once (#81); even a 0.17 s suspend lost the USB port
 `cycle.py` now holds `caffeinate -i` itself on macOS and ends a trial the host
 slept through as `host_slept`; that has run against fakes only. Since #146 `capture.py`
 holds the same assertion through the shared `host/hostsleep.py`, and writes a `host_slept`
-record and goes on when the host slept anyway; against fakes only too. On 2026-12-02, with a DMM on the unpowered board, the 5 V header pin was on `5V_SYS` behind the USB VBUS diode, not on VBUS, and VOL_DOWN had no link to the PMIC's reset input (#18). The recorder's
+record and goes on when the host slept anyway; tested against fakes only. On
+2026-12-04 two long captures from the Feather held that assertion (#156): the second ended
+when the bench host's battery ran out, with no `host_slept` record (#158). On 2026-12-02, with a DMM on the unpowered board, the 5 V header pin was on `5V_SYS` behind the USB VBUS diode, not on VBUS, and VOL_DOWN had no link to the PMIC's reset input (#18). The recorder's
 firmware is now written for the bench's Pico W (RP2040, `RPI_PICO_W`
 MicroPython) as well as a Pico 2 (#118), with the INA228's wide shunt range,
 ±163.84 mV, 312.5 nV per LSB, and `SHUNT_OHM` 0.015 nominal from the module's

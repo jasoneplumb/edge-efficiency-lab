@@ -1493,3 +1493,74 @@ One power-down of the UNO Q on the bench, by hand; the script itself ran against
 - **What changed.** `host/detach.sh` runs that through `host/unoq-ssh.sh`, so no address is written into the repository. It sends nothing when the board does not answer (exit 2), takes ssh's exit 255 (the board closing the connection) as success, and says the board can be unplugged only once it stops answering over SSH, within `DETACH_WAIT` (60 s); otherwise exit 1.
 - **Tests and mutations.** `test_detach.py`, six tests against a stand-in ssh that exits as each test lists. 8 of 8 single mutations killed, one at a time in a copy of the tree, by `python3 -m unittest discover -s targets/uno-q/tests -k test_detach` (`tools/mutate.py`): 255 taken as failure, no first check, no wait, still answering exiting 0, reboot for poweroff, no `sync`, `UNOQ_ROOT_IMAGE` ignored, and a third of the wait.
 - **NOT PERFORMED.** The script run against the board: only the command it sends was run, by hand.
+
+## #157: `deep` and s2idle on this SoC, as upstream sources describe them; the firmware files compared (2026-12-08)
+
+**Reading only. Nothing was run on the board and nothing was measured.** Every statement from a mailing list, a source tree or a forum is a **candidate** for this board. The firmware's reply to the system-suspend call is still likely and not shown.
+
+**What does not hold from the first reading in #157.** That the refusal is expected on this family of SoC is **not established**. The two sources about `SYSTEM_SUSPEND` speak of firmware that does not offer it. This board's firmware reports `SYSTEM_SUSPEND is supported` (`info.txt` in `trials/image-survey-2026-11-18/`) and then the attempt fails. No source read describes that case. That s2idle reaches the same depth here is not supported either: the 6.16.7 tree gives the kernel no cluster power domain (below).
+
+### Mailing-list sources
+
+Fetched with `curl` on 2026-12-08. Each page named was read in full; the rest of its thread was not, except where named.
+
+| # | Source | SHA-256 of the bytes fetched |
+| --- | --- | --- |
+| S11 | <https://lists.infradead.org/pipermail/linux-arm-kernel/2023-December/892493.html> | `f1c98c7e773a9378f67b23f30f8884019dbe805c0d42511fdfc9fb212800fd00` |
+| S12 | <https://lkml.indiana.edu/2411.1/07430.html> | `ba1846e7a61341f374281b1611a97eb77f70a85324add252698e09e93d97fb80` |
+| S13 | <https://lkml.indiana.edu/hypermail/linux/kernel/2210.3/01834.html> | `e4f73b866e318e3efc06df00ac5d6dc8373029ea7545a4dfe84bd1cb1b814cc4` |
+| S14 | <https://lkml.iu.edu/2607.2/11452.html> | `3b2964e409c8646ad955417312115a8f38f84f06e57e0fcebd81fa556debb533` |
+| S15 | <https://lkml.iu.edu/2607.2/12983.html> | `0b6db8db681f0de6a8de8ed336a4740f5f5eee52d58711952c3fb10b8a4457bf` |
+
+- **S11, 2023-12-28.** Sudeep Holla (an `arm.com` address) rejecting a patch by Konrad Dybcio, which the message quotes. Dybcio: "Most Qualcomm platforms implementing PSCI (ab)use CPU_SUSPEND for entering various stages of suspend, across the SoC", and "Some newer Qualcomm chips ship with firmware that actually advertises PSCI SYSTEM_SUSPEND". Holla: "NACK, just use suspend-to-idle if SYSTEM_SUSPEND is not advertised", and asks "Have you checked if S2I already works as intended on these platforms ?". **Shows**: a described practice, and a reviewer's advice for firmware that does not advertise the call. **Does not show**: anything about a named SoC, about a firmware that advertises the call and refuses it, or that s2idle was tried. #157 calls this a Qualcomm maintainer's patch; the page is the rejection of it and states no affiliation for Dybcio.
+- **S12, 2024-11-13.** Elliot Berman, whose Linux commits of that month carry a Qualcomm (`quicinc.com`) address: "On these SoCs, PSCI_SYSTEM_SUSPEND (s2ram) isn't supported but doing s2idle gets you the same effect", "these SoCs" being "Qualcomm SoCs from 2015-2023". It is Berman's restatement of another person's series and ends "If this is the wrong understanding, please correct me." The one reply found (Ulf Hansson, <https://lkml.indiana.edu/2411.1/08459.html>) neither confirms nor corrects it. **Does not show**: that the QCM2290 or this board's firmware is among them, or what s2idle reaches on a tree with the cluster domain removed.
+- **S13, 2022-10-24.** Johan Hovold: on "some Qualcomm platform, like SC8280XP", setting PC mode at boot fails with `PSCI_RET_DENIED`, and "there is nothing users can do about the firmware behaving this way". The posting demotes the warning to **debug** level, not to a `[Firmware Bug]` line as #157 says. The commit that was merged, `43235168793c`, demotes it to info level and adds `FW_BUG`, and its message shows the line this board logs: `psci: [Firmware Bug]: failed to set PC mode: -3`. **Shows**: that line is a known behaviour of some Qualcomm firmware. **Does not show**: anything about `SYSTEM_SUSPEND` or the refusal of `deep`.
+- **S14 and S15, 2026-07.** The thread of "[PATCH 6/7] arm64: dts: qcom: agatti: Do not mark MPM as power domain" by Sneh Mankad. The patch as quoted: marking the MPM as a power domain "leads to idle-states init failure because of probe dependencies. CPU cluster power domain node is kept disabled and hence CPU cluster will never power collapse." Dybcio: "This is only the case on the RB1. How about we fix the issue instead?" In S15 Dmitry Baryshkov reports that with the series applied (its patch 4 being the MPM timer) and `cluster_pd` made the MPM's parent domain "the board seems to work correctly", and asks for the series to be posted again with that tree. The cover letter, patch 4 and any later version were not read.
+
+### Source trees
+
+Read through the GitHub API on 2026-12-08, from `arduino/linux-qcom` unless said otherwise. The two kernels the board has run name their commits: `6.16.7-g0dd6551ae96b` is the head of `qcom-v6.16.7-unoq`, and `7.0.0-g122c2c22d838` is a commit of `qcom-v7.0.0-unoq`. That the images were built from those commits unchanged is an assumption. The board's live device tree was not compared with either.
+
+- **6.16.7 removes the cluster power domain.** `qrb2210-arduino-imola.dts` at `0dd6551ae96b` (SHA-256 `33cdb889…`) has `/delete-property/ power-domains` on `cpu_pd0` to `cpu_pd3` and `/delete-node/ &cluster_pd`. The SoC file `qcm2290.dtsi` defines two idle states, `cpu-sleep-0` per CPU and `cluster-sleep-0` for the cluster. No comment in the file and no text in the commit message ("arm64: qrb2210: support Arduino UNO Q", one line) says why.
+- **The upstream RB1 commit's reason.** `7f492d48f082` (`torvalds/linux`, Dmitry Baryshkov, 2024-01-30) makes the same deletion for the RB1: with the cluster state enabled "the board becomes significantly less responsive", it "can even lock up", and "It seems this is caused by the MPM not updating wakeup timer during CPU idle". It is the RB1's reason. That Arduino removed the domain for the same one is a candidate.
+- **Reading, not shown: why s2idle stays shallow on these images.** With no cluster domain the kernel has no way to ask for `cluster-sleep-0`, so s2idle can go no deeper than the per-CPU state. Nothing here measured which state was entered, or any power.
+- **7.0.0 keeps the cluster domain under the MPM.** At `122c2c22d838`, `qrb2210-arduino-imola-base.dts` deletes neither, and `agatti.dtsi` has `power-domains = <&mpm>` in `cluster_pd`. That is the arrangement S14 says fails idle-state setup, and `558` logs `CPUidle PSCI: failed to create CPU PM domains ret=-517` (#74). A matching cause, **not shown**: no patched kernel was run.
+- **The fix's whereabouts.** `ca68310a27e3` (2026-11-02), "FROMLIST: arm64: dts: qcom: qcm2290: Do not mark MPM as power domain", is the head of `qcom-v7.3.1-arduino` when read. `agatti.dtsi` on `qcom-v7.0.14-unoq`, `qcom-v7.2.8-arduino` and `qcom-v7.2.11-arduino` still has the MPM as the cluster's parent. The commit is the **first** version of the patch: it does not make `cluster_pd` the MPM's parent, as S15 asks. The Arduino 7.x board file does not delete `cluster_pd`, so the patch's premise ("kept disabled") does not describe it: on 7.3.1 the cluster state would be offered. No commit programming an MPM timer was seen in the history of `drivers/irqchip/irq-qcom-mpm.c` on that branch; patch 4 itself was not read. Whether 7.3.1 behaves as the RB1 commit describes is not known.
+- **`psci.c` on the board's 6.16 kernel.** At `0dd6551ae96b` its SHA-256 is `16a39d92…`, the upstream `v6.16` file the 2026-11-20 reading used. That reading's statements about `psci.c` hold for this tree; its other files were not compared.
+
+### Not found
+
+Searched on 2026-12-08: three web searches, two forum searches, and the issues of `arduino/linux-qcom` and `arduino/arduino-deb-images` for `suspend`, `SYSTEM_SUSPEND` and `s2idle`. A search of `lore.kernel.org` was refused (HTTP 403). Not finding is not showing there is none.
+
+- **An Arduino statement on whether Linux suspend is supported on the UNO Q.** An Arduino Team post already recorded (S6) answers about the microcontroller during a suspend, not about support for it. Forum users report suspending the board (topics 1444069 and 1446170); neither report is Arduino's or shows which state was entered, and a current figure in the second is not copied here.
+- **An upstream report of `SYSTEM_SUSPEND` failing on QCM2290 or SM6115.**
+- **Which kernel `20261109-806` carries.** Arduino's image page lists the build, dated 9 Nov 2026, with no kernel version and no release notes. The archive's root file system was not opened.
+
+### The firmware files in the images (#28)
+
+Copied from the comments of 2026-12-08 on #28, where the work was done on the archives kept on the bench host; **not re-run for this entry**. Nothing was flashed. The archives of `395`, `412`, `441`, `457`, `523` and `558` were each checked against their `SHA256SUMS`, and `806` (SHA-256 `c2e5d7c889582215b329d35545e5b98acdf93491afb722bd38e17c1d87e2c083`, the value Arduino's image page gives) was downloaded with `arduino-flasher-cli` v0.5.4.
+
+| File in `flash/` | Version string | SHA-256, the same in `395`, `412`, `441`, `457`, `523`, `558` and `806` |
+| --- | --- | --- |
+| `tz.mbn` | `TZ.XF.5.1-01201-1` | `985bdb6379531df241a4b850f464289425780e15bb0dcc6262639fe03ebd580d` |
+| `hyp.mbn` | `TZ.XF.5.1-01201-1` | `bf4b6984f37ecea376c32eba32ed5a0ab8894d6bec000b9e2f28486bec488d99` |
+| `xbl.elf` | `BOOT.XF.4.1.2-00023-KAMORTALAZ-5` (the console's) | `119a54673c63f0428eab3311dcb935b4a5565e759286cb99fe03e3d05610037e` |
+| `rpm.mbn` | `RPM.BF.1.10-00220` | `5d5ffa8ef0b05580cfdc15eb6ff187bb4e3dd884e0217107ab6cef456861fba4` |
+| `abl.elf` | none found | `4e5d35d7860dc56fdb8cfdcc54f90c00b5eca53fd14a672105349aec7a0ac91c` |
+
+- Also reported identical, without hashes in the comments: `xbl_feature_config.elf`, `devcfg.mbn`, `uefi_sec.mbn`, `imagefv.elf`, `qupv3fw.elf`, `km4.mbn`, `storsec.mbn`, `featenabler.mbn`, `multi_image.mbn` and `cdt.bin`; and `prog_firehose_ddr.elf` in `806` against the earlier ones.
+- `boot.img` differs, in three versions: `395`, `412`, `441` and `806` share one (`702d08a9…`); `457` and `523` another; `558` a third.
+- `806` also has a different `rawprogram0.xml` and files the others lack (`NON-HLOS.bin`, `dtb-combineddtb.bin`, `BTFM.bin`, `dspso.bin`, `contents.xml`, `ptool-partitions.xml`), not examined.
+- **What it shows**: the six images flashed for the survey (#74) wrote the same secure firmware, so the survey did not try a different one. This answers the 2026-11-20 entry's question about the boot firmware. For the shipped `442` there is no archive: its console prints the same first-stage loader string, which does not show its `tz` and `hyp`. `806` has not been flashed, so `deep` has not been tried on it.
+
+### Where a report would go
+
+Both `arduino/linux-qcom` (kernel and device tree) and `arduino/arduino-deb-images` (image configuration) have GitHub issues enabled. Neither README says where a suspend report belongs; the division is #157's. **No report was filed.**
+
+### Not performed
+
+- Reading the board's live device tree for the cluster power domain.
+- Any trial on `806` or on a kernel with the 7.3.1 change (#74, needs the operator's go-ahead).
+- Reading the firmware's reply to the system-suspend call (#28).
+
+Whether `deep` stays in scope is the operator's decision (`SPEC.md`); this entry decides nothing.

@@ -1,0 +1,4 @@
+2026-12-04 18:43:52 -0800 Assertions  PID 45446(caffeinate) Summary PreventUserIdleSystemSleep "caffeinate command-line tool" 04:16:47  id:0x0x1000094c0 [System: PrevIdle DeclUser kDisp]
+2026-12-04 18:44:22 -0800 Sleep  Entering Sleep state due to 'Low Power Sleep':TCPKeepAlive=inactive Using Batt (Charge:0%) 9140 secs
+2026-12-04 21:16:38 -0800 Assertions  PID 45446(caffeinate) ClientDied PreventUserIdleSystemSleep "caffeinate command-line tool" 06:49:33  id:0x0x1000094c0 [System: DeclUser SRPrevSleep kCPU kDisp]
+2026-12-04 21:16:42 -0800 Wake  Wake from Standby [CDNVA] : due to EC.ACAttach/Notification Using AC (Charge:1%)

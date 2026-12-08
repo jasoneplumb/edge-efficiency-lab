@@ -1,0 +1,1 @@
+2026-12-04 14:26:23 -0800 Assertions  PID 43827(caffeinate) ClientDied PreventUserIdleSystemSleep "caffeinate command-line tool" 00:54:54  id:0x0x100009272 [System: PrevIdle DeclUser kDisp]

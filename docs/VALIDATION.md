@@ -1566,6 +1566,7 @@ Both `arduino/linux-qcom` (kernel and device tree) and `arduino/arduino-deb-imag
 - Reading the firmware's reply to the system-suspend call (#28).
 
 Whether `deep` stays in scope is the operator's decision (`SPEC.md`); this entry decides nothing.
+
 ## #141, #156: two long runs of the conversion timeout on the Feather RP2040 (run 2026-12-04, recorded 2026-12-08)
 
 Both runs: the Feather RP2040 under MicroPython v1.29.0 (from each `start` record), the INA228 at `0x40` at no load, through `host/capture.py` with the assertion of #146. By the directory names the spare INA228 module was off the bus in the first and on it in the second; neither trace records it. `main.py` was not read back from the board for these runs; the `acq_error` records carry #145's fields. Records: `targets/uno-q/trials/feather-timeout-rate-spare-off-141-2026-12-04T2131Z/` and `.../feather-timeout-rate-spare-on-141-2026-12-04T2227Z/`. The full traces (65 and 308 MB) stay on the bench host; each directory gives its trace's size and SHA-256, an excerpt of verbatim lines, and the counts a committed script took over the whole trace. The counts cannot be re-made from the repository alone. These are timing and error records of the recorder at no load, not a power figure.

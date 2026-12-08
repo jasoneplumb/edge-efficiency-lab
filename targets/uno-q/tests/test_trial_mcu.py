@@ -190,7 +190,7 @@ class McuTrialTest(McuTrialCase):
             'suspend', 'debug_read 0x2003a1c0', 'rpc_state', 'uart disabled'])
         types = [r['type'] for r in log]
         self.assertLess(max(i for i, t in enumerate(types) if t == 'observe'),
-                        min(i for i, r in enumerate(log) if r.get('phase') == 'after'))
+                        min(i for i, r in enumerate(log) if r['type'] == 'probe' and r['phase'] == 'after'))
 
     def test_the_uart_attribute_is_set_for_the_suspend_and_put_back(self):
         _, verdict, _, target = self.trial(ALL)

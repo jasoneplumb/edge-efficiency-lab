@@ -2717,3 +2717,24 @@ on the issue. Nothing here has run on a board.
   the module and unable to stops before the suspend, as for any other thing
   asked for (REQ-012).
 - **Not decided here.** Reading them around an `awake` interval, as a control.
+## D69 — an uncalibrated figure is marked and carries a datasheet worst case (#154) (2026-12-08)
+
+- **Decision.** The analyzer marks a window `uncalibrated` unless every sample in
+  it is under a `start` record that both names a calibration record
+  (`calibration`, new, `None` in the committed recorder) and has a current scale
+  (shunt resistance or gain) other than the nominal one. For nominal constants it
+  gives a worst-case sum of five maximum values; for any other constants, and for
+  a calibrated window, it gives no bound and says why (SPEC REQ-034).
+- **Why not tell from the numbers.** An edited `GAIN` or a typed-in shunt value
+  would drop the marking with nothing calibrated behind it. A name alone does not
+  drop it either: a name over the nominal scale is a mistake. A zero offset does
+  not mark a named calibration, because zero can be what was measured.
+- **Why no bound for other constants.** The 0.1 % tolerance is the nominal
+  shunt's, and the datasheet's offset and gain errors are what a correction of
+  unknown quality is meant to remove. Neither says anything about the result.
+- **Why a linear sum of maxima.** It is a worst case of the terms listed and
+  needs no assumption about how they are distributed or correlated. Typical
+  values are recorded in `docs/VALIDATION.md` and not summed.
+- **Not decided here.** Whether a figure bounded this way meets AC-002: that is
+  the operator's. The uncertainty a calibration sets (#7), and what a calibrated
+  verdict reports as its bound, are open.

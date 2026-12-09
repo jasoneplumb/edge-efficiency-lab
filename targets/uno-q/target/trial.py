@@ -14,6 +14,17 @@ with it. Everything here is written under --out and synced as it happens.
 The verdict is about the Linux side only, unless one of the options below is
 given. It says nothing about power or the wake pin; those need the fixture.
 
+Every suspend is read around (issue #153): the RPM's sleep counters, each
+CPU's idle state counters and the power domains' summary, as sleepstats.py
+reads them, just before and just after, logged as `sleep_stats`. The verdict
+carries what rose (`sleep_states`). It is a reading, not a check: no value of
+it passes or fails a trial, and one that cannot be read is recorded as absent
+with the reason. Nothing is loaded for it unless asked:
+
+    --load-qcom-stats  run `modprobe qcom_stats` before the suspend; the module
+                       is left loaded. If it fails, the trial stops before the
+                       suspend (check `qcom_stats_loaded`).
+
 Options for the microcontroller (issues #55, #57), each off by default:
 
     --probe debug     read the sketch's probe block through the debug port
@@ -89,6 +100,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import bridge_rpc  # noqa: E402  (beside this file on the board, not an installed module)
 import mcuprobe  # noqa: E402
+import sleepstats  # noqa: E402
 
 SUSPEND = HERE / 'suspend.py'
 OBSERVE_STEP_S = 5
@@ -106,6 +118,8 @@ AWAKE_S = 30          # a candidate, not derived from a record
 AWAKE_MAX_S = 86400
 AWAKE_COMMAND_LIMIT_S = 60  # a candidate: how long arduino-reset.sh takes on the board is not recorded
 ALARM_S, OBSERVE_S, WAKE_MARGIN_S = 20, 30, 5.0  # the suspend modes' defaults
+MODPROBE = ('modprobe', 'qcom_stats')
+MODPROBE_LIMIT_S = 60  # a candidate, not derived from a record
 
 
 class StopBeforeSuspend(Exception):
@@ -461,28 +475,36 @@ def restore_uart_wakeup(target, mcu, log):
     u['end'] = target.read(u['path'])
 
 
-def run_awake_command(args, target, out, log):
-    """--awake-command, once, its output under --out; a command that cannot start or does not end is recorded."""
-    argv = shlex.split(args.awake_command)
-    c = {'argv': argv, 'exit_status': None, 'failure': None, 'detail': None, 'limit_s': AWAKE_COMMAND_LIMIT_S,
+def run_recorded(argv, target, out, name, limit_s, log):
+    """One command, its output in --out as `name`.out and .err; one that cannot start or does not end is recorded."""
+    c = {'argv': argv, 'exit_status': None, 'failure': None, 'detail': None, 'limit_s': limit_s,
          'boottime_ns': [target.boottime_ns(), None]}
-    log('awake_command_started', argv=argv)
-    with open(out / 'awake_command.out', 'w') as so, open(out / 'awake_command.err', 'w') as se:
+    log(name + '_started', argv=argv)
+    with open(out / (name + '.out'), 'w') as so, open(out / (name + '.err'), 'w') as se:
         try:
-            c['exit_status'] = target.run_command(argv, so, se, AWAKE_COMMAND_LIMIT_S)
+            c['exit_status'] = target.run_command(argv, so, se, limit_s)
         except subprocess.TimeoutExpired:
-            c.update(failure='timeout', detail='killed after %d s' % AWAKE_COMMAND_LIMIT_S)
+            c.update(failure='timeout', detail='killed after %d s' % limit_s)
         except OSError as e:
             c.update(failure='not-started', detail='%s: %s' % (type(e).__name__, e))
     c['boottime_ns'][1] = target.boottime_ns()
-    log('awake_command', **c)
+    log(name, **c)
     return c
+
+
+def load_qcom_stats(target, out, load, log):
+    """--load-qcom-stats. Raises StopBeforeSuspend: a trial asked to load it is not run without."""
+    c = load['command'] = run_recorded(list(MODPROBE), target, out, 'modprobe', MODPROBE_LIMIT_S, log)
+    if c['exit_status'] != 0:
+        raise StopBeforeSuspend('qcom_stats was not loaded: %s'
+                                % (c['detail'] or 'modprobe exit status %s' % c['exit_status']))
 
 
 def awake_interval(args, target, out, awake, log):
     """The interval with Linux awake: the command, if there is one, then --awake-s in steps, each logged."""
     if args.awake_command:
-        awake['command'] = run_awake_command(args, target, out, log)
+        awake['command'] = run_recorded(shlex.split(args.awake_command), target, out, 'awake_command',
+                                        AWAKE_COMMAND_LIMIT_S, log)
     awake['waited_s'] = wait_in_steps(target, args.awake_s, 'awake', log)
 
 
@@ -497,16 +519,24 @@ def wait_in_steps(target, seconds, event, log):
     return waited
 
 
-def suspend_interval(args, target, out, log):
-    """The RTC alarm, the suspend and the observation afterwards. Returns suspend.py's exit status."""
+def suspend_interval(args, target, out, sleep_stats, log):
+    """The RTC alarm, the suspend and the observation afterwards. Returns suspend.py's exit status.
+
+    The sleep counters are read into `sleep_stats` next to the suspend on both sides, so that as little awake
+    time as can be is counted between the two (issue #153).
+    """
     alarm = target.sys / 'class' / 'rtc' / 'rtc0' / 'wakealarm'
     target.write(alarm, '0\n')
     target.write(alarm, '+%d\n' % args.alarm_s)
     log('alarm_armed', wakealarm=target.read(alarm))
+    sleep_stats['before'] = sleepstats.read(target.sys)
+    log('sleep_stats', phase='before', **sleep_stats['before'])
     with open(out / 'suspend.json', 'w') as so, open(out / 'suspend.err', 'w') as se:
         exit_status = target.run_suspend(args.mode, so, se)
+    sleep_stats['after'] = sleepstats.read(target.sys)
     log('suspend_returned', exit_status=exit_status, suspend_stats=suspend_stats(target),
         usb_state=usb_state(target))
+    log('sleep_stats', phase='after', **sleep_stats['after'])
     wait_in_steps(target, args.observe_s, 'observe', log)
     return exit_status
 
@@ -531,6 +561,8 @@ def run(args, target):
     awake = None if args.mode != AWAKE else {
         'awake_s': args.awake_s, 'waited_s': 0, 'command_asked': args.awake_command is not None, 'command': None,
         'linux_before': None, 'linux_after': None}
+    sleep_stats = {'before': None, 'after': None}
+    load = {'command': None}
     start = dict(mode=args.mode, alarm_s=args.alarm_s, mem_sleep=target.read(power / 'mem_sleep'),
                  usb_state=usb_state(target))
     if extras:
@@ -538,18 +570,22 @@ def run(args, target):
                                                          'clock_tolerance_ppm', 'arm_ms', 'arm_burst', 'expect_no_wake',
                                                          'wake_margin_s', 'uart_wakeup', 'uart_wakeup_path',
                                                          'rpc_wait_s', 'awake_s', 'awake_command')}
+    if args.load_qcom_stats:
+        start['load_qcom_stats'] = True
     log('start', **start)
     exit_status = error = stopped = None
     try:
         if awake:
             awake['linux_before'] = linux_state(target)
             log('linux_before', **awake['linux_before'])
+        if args.load_qcom_stats:  # first: an arm's countdown must not be spent on it
+            load_qcom_stats(target, out, load, log)
         if extras:
             before_suspend(args, target, mcu, log)
         if awake:
             awake_interval(args, target, out, awake, log)
         else:
-            exit_status = suspend_interval(args, target, out, log)
+            exit_status = suspend_interval(args, target, out, sleep_stats, log)
         for src in args.probe:  # after the observation, as on 2026-11-16, so the links have had time to return
             if awake and src == 'rpc':  # a sketch reset in the interval registers again (issue #99)
                 reading = waited_rpc_reading(args, target, mcu, log, phase='after')
@@ -583,10 +619,16 @@ def run(args, target):
     if extras:
         checks, report = judge_mcu(args, mcu, verdict['estimated_suspended_s'])
         verdict['checks'].update(checks)
-        verdict['pass'] = all(verdict['checks'].values())
         verdict.update(stopped_before_suspend=stopped, mcu=report)
+    if args.load_qcom_stats:
+        c = load['command']
+        verdict['checks']['qcom_stats_loaded'] = bool(c and c['exit_status'] == 0)
+        verdict['stopped_before_suspend'] = stopped
+    verdict['pass'] = all(verdict['checks'].values())
     if awake:
         verdict['awake'] = {k: awake[k] for k in ('awake_s', 'waited_s', 'command', 'linux_before', 'linux_after')}
+    else:
+        verdict['sleep_states'] = sleepstats.rose(sleep_stats['before'], sleep_stats['after'])
     verdict = log('verdict', mode=args.mode, usb_state_end=usb_end,
                   mem_sleep_end=target.read(power / 'mem_sleep'), **verdict)
     print(json.dumps(verdict), flush=True)
@@ -610,7 +652,10 @@ def parse(argv):
                    help='watch the USB controller this long afterwards (default %d)' % OBSERVE_S)
     p.add_argument('--reboot-if-usb-lost', action='store_true',
                    help='reboot when the USB device controller is not configured at the end')
-    m = p.add_argument_group('the microcontroller (each off by default)')
+    p.add_argument('--load-qcom-stats', action='store_true',
+                   help='run `%s` before the suspend, for the RPM\'s sleep counters; the module is left loaded'
+                        % ' '.join(MODPROBE))
+    m =p.add_argument_group('the microcontroller (each off by default)')
     m.add_argument('--probe', action='append', choices=['debug', 'rpc'],
                    help='read the sketch\'s clock before and after the suspend this way; may be given twice')
     m.add_argument('--probe-addr', type=_address,
@@ -657,6 +702,8 @@ def parse(argv):
                                           ('--uart-wakeup', a.uart_wakeup)) if value is not None]
         if a.expect_no_wake:
             given.append('--expect-no-wake')
+        if a.load_qcom_stats:
+            given.append('--load-qcom-stats')
         if given:
             p.error('%s: nothing is suspended in the mode %s' % (', '.join(given), AWAKE))
         if not a.probe:

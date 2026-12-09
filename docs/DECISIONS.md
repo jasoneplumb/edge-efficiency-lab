@@ -2701,3 +2701,19 @@ on the issue. Nothing here has run on a board.
 - **The Pico 2.** On an RP2350, erratum E9 may let an undriven pin with only
   the internal pull-down sit at an intermediate level (a candidate from the
   erratum, not shown on a board; no Pico 2 is on the bench).
+
+## D69 — every suspend trial reads the sleep counters, judges none of them, and loads nothing unasked (#153) (2026-12-08)
+
+- **Decision.** `target/trial.py` reads the RPM's sleep records, the cpuidle
+  counters and the power domains' summary around every suspend, with no option
+  to turn it off. The readings are in the record and their rise in the verdict;
+  none is a check. `modprobe qcom_stats` is run only with `--load-qcom-stats`,
+  and the module is left loaded: unlike the sleep selection and the UART's
+  wakeup attribute, it changes nothing about how the board suspends as far as
+  its source shows (a candidate).
+- **Why.** The reads write nothing, and a power figure taken later has to say
+  which sleep state it describes. What a suspend on this board should raise is
+  not known, so a pass or fail on it would be invented. A trial asked to load
+  the module and unable to stops before the suspend, as for any other thing
+  asked for (REQ-012).
+- **Not decided here.** Reading them around an `awake` interval, as a control.

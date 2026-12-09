@@ -1614,6 +1614,7 @@ No board. `target/trial.py` and the new `target/sleepstats.py` ran under CPython
 
 - Save `/proc/config.gz` and the device tree's cpuidle and power-domain nodes from the running image.
 - One s2idle trial on `20251127-441` with the readings, its record committed under `targets/uno-q/trials/`. Whether `qcom_stats` is already loaded there, what any of the three sources holds, and how long reading them takes are not known.
+
 ## #154: a datasheet error budget and the `uncalibrated` marking, on synthetic records (2026-12-08)
 
 No board, no sensor, no trace and no power figure. Everything below is code, arithmetic and reading.

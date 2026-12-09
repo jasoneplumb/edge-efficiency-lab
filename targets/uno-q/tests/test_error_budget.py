@@ -1,4 +1,4 @@
-"""The analyzer's datasheet error budget and its `uncalibrated` marking (issue #154, D69).
+"""The analyzer's datasheet error budget and its `uncalibrated` marking (issue #154, D70).
 
 Synthetic records only: no board, no trace, no measurement. The bounds are datasheet and vendor candidates, and every
 number here is arithmetic on made-up codes.

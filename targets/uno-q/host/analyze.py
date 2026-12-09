@@ -11,8 +11,8 @@ OPERATOR=('quit','stdin_closed','interrupted')
 CONSTANTS=('shunt_ohm','shunt_lsb_v','bus_lsb_v','offset_v','gain')  # what a start record carries to turn a sample's codes into values (D66)
 NOMINAL={'shunt_ohm':0.015,'offset_v':0.0,'gain':1.0}  # the recorder's constants before calibration (#7). The error budget is for these and no others.
 
-# The error budget of an uncalibrated figure (issue #154, D69). Datasheet and vendor values: CANDIDATES, none measured here.
-# Every one is a maximum, so their sum is a worst case, at the datasheet's 25 C. `of` is what a relative or offset error multiplies.
+# The error budget of an uncalibrated figure (issue #154, D70). Datasheet and vendor values: CANDIDATES, none measured here.
+# Every one is a maximum, so their sum is a worst case, at the datasheet's 25 C.
 _TI='TI INA228 datasheet SLYS021A (May 2022), 6.5 Electrical Characteristics, '
 def _bound(value,unit,source): return {'value':value,'unit':unit,'kind':'maximum','source':source}
 BUDGET={
@@ -88,7 +88,7 @@ def valued(records,start,end):
 def is_nominal(consts,key): return math.isclose(consts[key],NOMINAL[key],rel_tol=1e-6)  # a single-precision recorder's 0.015 is still 0.015; zero only zero
 
 def uncalibrated(consts):
-    """Why a sample's constants are not calibrated ones, as a list of reasons; empty when they are (issue #154, D69).
+    """Why a sample's constants are not calibrated ones, as a list of reasons; empty when they are (issue #154, D70).
     Calibrated takes both: the start record names a calibration record, and the current's scale (shunt or gain) is not
     the nominal one. Changed numbers with no name are not a calibration, and neither is a name over the nominal scale."""
     if consts is None: return ['constants-missing']

@@ -367,7 +367,7 @@ class SensorExpected(unittest.TestCase):
         self.assertEqual({k: v for k, v in start.items() if k != 't_us'},
                          dict(type='start', sensor=True, shunt_ohm=.015, shunt_lsb_v=0.0000003125, bus_lsb_v=0.0001953125,
                               period_us=10000,
-                              offset_v=0.0, gain=1.0, levels=dict(heartbeat=0, wake=0, boot=0),
+                              offset_v=0.0, gain=1.0, calibration=None, levels=dict(heartbeat=0, wake=0, boot=0),
                               board=Bench.MACHINE, micropython=Bench.VERSION, **PICO_START))
         self.assertEqual(bench.config_writes, [0x8000, 0x0000])  # reset, then the wide range (issue #119)
         samples = of(records, 'sample')

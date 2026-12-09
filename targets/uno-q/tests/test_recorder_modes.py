@@ -54,7 +54,12 @@ class Bench:
     """What main.py imports, and a clock in microseconds that moves only when the script reads it or sleeps."""
 
     def __init__(self, ina, stop_us, actions=(), levels=None, selector_a=True, raw_shunt=None, machine=None,
-                 faults=None, adc_unreadable=False):
+                 faults=None, adc_unreadable=False, gc_us=0):
+        self.gc_us = gc_us  # what a collection costs on the fake clock: made up
+        self.collections = []  # per gc.collect(): was a conversion triggered and not yet read out
+        self.converting = False
+        self.stall = None  # (us, fail): the next DIAG_ALRT read finds nothing, then the recorder loses `us`
+        self.diag_broken = False
         self.machine = self.MACHINE if machine is None else machine
         self.i2c_args = []
         self.external_pin, self.wake_pin = (FEATHER['external'], FEATHER['wake']) if 'Feather' in self.machine else (EXTERNAL, WAKE)
@@ -74,7 +79,9 @@ class Bench:
         self.ready = False
         self.adc_config = 0
         self.triggers = 0
-        self.faults = faults or {}  # trigger ordinal (0-based) -> 'deaf' (taken, never ready) or 'lost' (not taken)
+        # trigger ordinal (0-based) -> 'deaf' (taken, never ready), 'lost' (not taken), ('stall', us) (the conversion
+        # finishes while the recorder loses `us` after its first poll) or ('stall_broken', us) (and DIAG_ALRT then fails once)
+        self.faults = faults or {}
         self.adc_unreadable = adc_unreadable  # a read of ADC_CONFIG raises, as a failed I2C transfer would
         self.diag_reads = []  # every DIAG_ALRT value the fake answered, in order
         bench = self
@@ -122,7 +129,10 @@ class Bench:
                                        ticks_diff=lambda a, b: ((a - b + PERIOD // 2) % PERIOD) - PERIOD // 2),
             select=types.SimpleNamespace(poll=Poll, POLLIN=1),
             # os.uname() as MicroPython answers it: made-up strings in the shape of the port's, not read from a board.
-            os=types.SimpleNamespace(uname=lambda: types.SimpleNamespace(machine=self.machine, version=self.VERSION)))
+            os=types.SimpleNamespace(uname=lambda: types.SimpleNamespace(machine=self.machine, version=self.VERSION)),
+            # Not MicroPython's collector: it costs what the test says and its free memory is made up.
+            gc=types.SimpleNamespace(collect=self.collect,
+                                     mem_free=lambda: self.FREE_AFTER if self.collections else self.FREE_BEFORE))
         self.stdin = types.SimpleNamespace(read=self.read_char)
 
     def advance(self, us):
@@ -131,6 +141,12 @@ class Bench:
             self.actions.pop(0)[1](self)
         if self.t >= self.stop_us:
             raise Done
+
+    FREE_BEFORE, FREE_AFTER = 40000, 150000  # made up
+
+    def collect(self):
+        self.collections.append(self.converting)
+        self.advance(self.gc_us)
 
     def ticks_us(self):
         self.advance(7)  # reading the clock costs time, so a loop that never sleeps still ends
@@ -152,12 +168,21 @@ class Bench:
             raise OSError(5)
         if self.ina == 'other':
             return 0
+        if reg == 0x05:
+            self.converting = False
         if reg == 0x0b:
+            if self.diag_broken:
+                self.diag_broken = False
+                raise OSError(5)
             # Bit 1 is CNVRF, cleared by the read (S4 7.3.4). Bits 15-2 carry a made-up tag, the read's ordinal, so a
             # test can tell which read a recorded value came from; main.py tests bit 1 only.
             ready, self.ready = self.ready, False
             value = ((len(self.diag_reads) + 1) << 2) & 0xFFFC | (2 if ready else 0)
             self.diag_reads.append(value)
+            if self.stall:
+                (us, broken), self.stall = self.stall, None
+                self.advance(us)
+                self.ready, self.diag_broken = True, broken
             return value
         if reg == 0x01:
             if self.adc_unreadable:
@@ -177,10 +202,14 @@ class Bench:
         elif reg == 0x01 and value >> 12:
             fault = self.faults.get(self.triggers)
             self.triggers += 1
+            self.converting = True
             if fault != 'lost':
                 self.adc_config = value
             if fault is None:
                 self.ready = True
+            elif isinstance(fault, tuple):
+                self.ready = False  # not finished at the first poll
+                self.stall = (fault[1], fault[0] == 'stall_broken')
         elif reg == 0x01:
             self.adc_config = value
 
@@ -445,6 +474,114 @@ class ConversionTimeout(unittest.TestCase):
         errors = of(records, 'acq_error')
         self.assertTrue(errors)
         self.assertEqual({tuple(sorted(e)) for e in errors}, {('error', 'seq', 't_us', 'type')})
+
+
+class LateRead(unittest.TestCase):
+    """Issue #155: past the deadline the flag is looked at once more, and a conversion found ready then is a sample.
+
+    The fake's stall is put where the test wants it. Nothing here says the Feather stalls, or why.
+    """
+
+    STALL = 6100  # made up: just past the deadline, as the fake's polls cost almost nothing
+
+    def test_a_conversion_ready_on_the_last_look_is_a_sample_that_says_how_late(self):
+        bench, records, raised = run(True, 'present', 200, faults={3: ('stall', self.STALL)})
+        self.assertIsNone(raised)
+        self.assertEqual(of(records, 'acq_error'), [])
+        samples = of(records, 'sample')
+        self.assertEqual([s['seq'] for s in samples], list(range(len(samples))))
+        late = [s for s in samples if 'late_us' in s]
+        self.assertEqual([(s['seq'], s['polls'], s['errors'], s['raw_s'], s['raw_b']) for s in late],
+                         [(3, 1, 0, Bench.RAW_SHUNT, Bench.RAW_BUS)])
+        self.assertTrue(100 <= late[0]['late_us'] < 200, late[0])
+        # The trigger's reads of DIAG_ALRT: the one poll, and one more look. The read before them cleared the flag.
+        i = bench.diag_reads.index([r for r in bench.diag_reads if r & 2][3])
+        self.assertEqual([r & 2 for r in bench.diag_reads[i - 2:i + 1]], [0, 0, 2])
+
+    def test_late_us_is_the_time_past_the_deadline(self):
+        _, records, _ = run(True, 'present', 200, faults={3: ('stall', 9000)})
+        (late,) = [s for s in of(records, 'sample') if 'late_us' in s]
+        self.assertTrue(3000 <= late['late_us'] < 3100, late)
+        self.assertTrue(9000 <= late['t_us'] - late['conversion_start_us'] < 9100, late)
+
+    def test_a_conversion_found_by_a_poll_has_no_late_field(self):
+        _, records, _ = run(True, 'present', 200, faults={3: ('stall', 3000)})
+        self.assertEqual([s for s in of(records, 'sample') if 'late_us' in s or 'polls' in s], [])
+        self.assertEqual(of(records, 'acq_error'), [])
+
+    def test_a_last_look_that_fails_leaves_the_timeout_with_a_null(self):
+        _, records, raised = run(True, 'present', 200, faults={3: ('stall_broken', 9000)})
+        self.assertIsNone(raised)
+        (e,) = of(records, 'acq_error')
+        self.assertEqual((e['error'], e['seq'], e['diag_after'], e['adc_config']), ('conversion timeout', 3, None, 0x3B40))
+        self.assertNotIn(3, [s['seq'] for s in of(records, 'sample')])
+
+    def test_the_analyzer_counts_a_late_sample_in_the_window_and_it_voids_nothing(self):
+        actions = [(300, typed('MARK a\n')), (900, typed('MARK b\n'))]
+        # Triggers 5 and 95 are outside the window, 50 inside it.
+        faults = {n: ('stall', self.STALL) for n in (5, 50, 95)}
+        _, records, raised = run(True, 'present', 1200, actions, faults=faults)
+        self.assertIsNone(raised)
+        self.assertEqual(sum('late_us' in s for s in of(records, 'sample')), 3)
+        r = report(records, mark(records, 'a'), mark(records, 'b'))
+        self.assertEqual((r['late_samples'], r['error_records'], r['gap_intervals'], r['valid_energy']), (1, 0, 0, True))
+
+
+class Collection(unittest.TestCase):
+    """Issue #155: the recorder collects its own garbage between slots, and says what it cost.
+
+    The collector is a stand-in. How long MicroPython's takes, and whether it was the stall, are not shown here.
+    """
+
+    def run_for(self, ms, gc_us, **kwargs):
+        bench, records, raised = run(True, 'present', ms, gc_us=gc_us, **kwargs)
+        self.assertIsNone(raised)
+        return bench, records
+
+    def gaps(self, samples):
+        return [b['conversion_start_us'] - a['conversion_start_us'] for a, b in zip(samples, samples[1:])]
+
+    def test_once_every_100_slots_and_never_inside_a_conversion(self):
+        bench, records = self.run_for(3500, 5700)
+        got = of(records, 'gc')
+        self.assertEqual([g['seq'] for g in got], [100, 200, 300])
+        self.assertEqual(bench.collections, [False] * 3)
+        for g in got:
+            self.assertTrue(5700 <= g['dur_us'] < 5800, g)
+            self.assertEqual(g['free_after'], Bench.FREE_AFTER)
+        self.assertEqual((got[0]['free_before'], got[0]['free_after']), (Bench.FREE_BEFORE, Bench.FREE_AFTER))
+        # Between the last sample of the hundred and the trigger of the next slot.
+        samples = {s['seq']: s for s in of(records, 'sample')}
+        self.assertTrue(samples[99]['t_us'] < got[0]['t_us'] < samples[100]['conversion_start_us'])
+
+    def test_a_collection_shorter_than_the_wait_leaves_every_trigger_on_the_10_ms_grid(self):
+        _, records = self.run_for(2500, 5700)
+        samples = of(records, 'sample')
+        self.assertEqual({s['missed'] for s in samples}, {0})
+        self.assertTrue(all(abs(g - 10000) < 300 for g in self.gaps(samples)), sorted(set(self.gaps(samples)))[-3:])
+
+    def test_one_that_overruns_delays_one_trigger_and_the_grid_does_not_move(self):
+        _, records = self.run_for(2500, 14000)
+        samples = of(records, 'sample')
+        self.assertEqual([s['seq'] for s in samples], list(range(len(samples))))
+        self.assertEqual({s['missed'] for s in samples}, {0})
+        first = samples[0]['conversion_start_us']
+        off = {s['seq'] for s in samples if abs(s['conversion_start_us'] - first - s['seq'] * 10000) > 300}
+        self.assertEqual(off, {100, 200})
+
+    def test_slots_a_collection_costs_are_counted_as_missed(self):
+        _, records = self.run_for(1800, 35000)
+        samples = of(records, 'sample')
+        self.assertEqual((samples[-1]['missed'], samples[-1]['seq'] - len(samples) + 1), (2, 2))
+
+    def test_slots_are_counted_by_sequence_number_so_missed_ones_count_too(self):
+        _, records = self.run_for(3500, 35000)
+        self.assertEqual([g['seq'] for g in of(records, 'gc')], [100, 200, 300])
+
+    def test_the_no_sensor_mode_collects_nothing(self):
+        bench, records, raised = run(False, 'absent', 1500)
+        self.assertIsNone(raised)
+        self.assertEqual((bench.collections, of(records, 'gc')), ([], []))
 
 
 class PullDowns(unittest.TestCase):

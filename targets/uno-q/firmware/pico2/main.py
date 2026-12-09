@@ -4,11 +4,15 @@
 # 100 Hz triggered INA228 acquisitions; all timestamps on Pico clock.
 # SENSOR = False is the no-sensor mode: no I2C, no sample records; pins, marks and commands as usual (issue #31).
 from machine import Pin, I2C
-import time, sys, select, json, os
+import time, sys, select, json, os, gc
 
-SENSOR = True  # False only by this edit, for a fixture with no INA228. A sensor that does not answer stays an error.
+SENSOR = True # False only by this edit, for a fixture with no INA228. A sensor that does not answer stays an error.
 ADDR = 0x40
 PERIOD_US = 10000
+# The garbage is collected here, between slots, so that MicroPython's own collection does not land inside a conversion
+# (#155). Not every slot: the stall in the #141 traces is about 5.7 ms and a slot has about 1 ms to spare. Those stalls
+# recur about every 235 to 281 slots, so 100 leaves room. That the stall is a collection is not shown on the board.
+GC_EVERY = 100
 SHUNT_OHM = 0.015  # NOMINAL, from the module's R015 marking (issue #119); replace with the measured value after #7
 SHUNT_LSB_V = 0.0000003125  # ADCRANGE = 0 (CONFIG 0x0000): +-163.84 mV full scale, 312.5 nV per shunt LSB. Datasheet value, a candidate
 BUS_LSB_V = 0.0001953125  # VBUS, 195.3125 uV per LSB. Datasheet value, a candidate
@@ -58,7 +62,7 @@ last_tick = time.ticks_us()
 clock = 0
 
 class ConversionTimeout(Exception):
-    pass  # args: DIAG_ALRT before the trigger, at the last poll, the poll count and the time waited (issue #141)
+    pass  # args: DIAG_ALRT before the trigger, at the last poll, the poll count, the time waited (#141), the last look (#155)
 
 def now():
     global last_tick, clock
@@ -70,6 +74,8 @@ def now():
 # The sample record, formatted by hand: it is emitted 100 times a second and json.dumps costs about 1 ms more (#8).
 SAMPLE = ('{"type": "sample", "t_us": %d, "seq": %d, "raw_s": %d, "raw_b": %d, "missed": %d, "errors": %d, '
           '"saturated": %s, "conversion_start_us": %d}')
+LATE = ', "late_us": %d, "polls": %d}'  # replaces the closing brace of a sample whose flag was found past the deadline
+GC_RECORD = '{"type": "gc", "t_us": %d, "seq": %d, "dur_us": %d, "free_before": %d, "free_after": %d}'
 
 def emit(kind, **kwargs):
     kwargs['type'] = kind
@@ -102,6 +108,7 @@ BOARD = dict(board=UNAME.machine, micropython=UNAME.version, pin_map=PINS['pin_m
 if SENSOR: emit('start', sensor=True, shunt_ohm=SHUNT_OHM, shunt_lsb_v=SHUNT_LSB_V, bus_lsb_v=BUS_LSB_V, period_us=PERIOD_US, offset_v=OFFSET_V, gain=GAIN, calibration=CALIBRATION, levels=prev, **BOARD)
 else: emit('start', sensor=False, levels=prev, **BOARD)  # no calibration constant: nothing they describe is fitted
 next_sample = now()
+collected_seq = 0
 while True:
     t = now()
     if arm_off is not None and t >= arm_off:
@@ -153,28 +160,44 @@ while True:
         # Read DIAG first to clear stale conversion-ready indication.
         diag_before = rd(0x0b, 2)
         wr(0x01, ADC)
-        start = now(); polls = 0
+        start = now(); polls = 0; late_us = None
         while True:
             diag = rd(0x0b, 2); polls += 1
             if diag & 2: break
             waited = now()-start
-            if waited > 6000: raise ConversionTimeout(diag_before, diag, polls, waited)
+            if waited > 6000:
+                # One more look before calling it a timeout (#155): the recorder's own stall between that poll and
+                # this line is not a late conversion. A look that fails is a null, and the timeout stands.
+                try: diag_after = rd(0x0b, 2)
+                except Exception: diag_after = None
+                if diag_after is None or not diag_after & 2:
+                    raise ConversionTimeout(diag_before, diag, polls, waited, diag_after)
+                late_us = now()-start-6000
+                break
             time.sleep_us(100)
         # Single-shot registers stay fixed until next trigger.
         raw_s = signed20(rd(0x04, 3)); raw_b = rd(0x05, 3) >> 4
         # Raw codes only (D66): one float turned into text costs about 2.2 ms on an RP2040, three of them most of the
         # 10 ms period (#8). The host computes volts, amperes and watts from these codes and the start record's constants.
-        print(SAMPLE % (now(), seq, raw_s, raw_b, missed, errors, 'true' if abs(raw_s) >= SHUNT_OVER else 'false', start))
+        out = SAMPLE % (now(), seq, raw_s, raw_b, missed, errors, 'true' if abs(raw_s) >= SHUNT_OVER else 'false', start)
+        if late_us is not None: out = out[:-1] + LATE % (late_us, polls)
+        print(out)
     except ConversionTimeout as e:
-        # What the sensor says when the flag never came (#141): diag_after shows a flag late rather than never set;
-        # adc_config shows a device that reset (its reset value) or a first trigger not taken, not a later one, which
-        # reads back as the identical word before it. Two more reads, on this path only; a failed one is null.
-        errors += 1; after = {}; diag_before, diag, polls, waited = e.args
-        for k, reg in (('diag_after', 0x0b), ('adc_config', 0x01)):
-            try: after[k] = rd(reg, 2)
-            except Exception: after[k] = None
+        # What the sensor says when the flag was not there even on the last look (#141, #155): adc_config shows a
+        # device that reset (its reset value) or a first trigger not taken, not a later one, which reads back as the
+        # identical word before it. One more read, on this path only; a failed one is null.
+        errors += 1; diag_before, diag, polls, waited, diag_after = e.args
+        try: adc_config = rd(0x01, 2)
+        except Exception: adc_config = None
         emit('acq_error', seq=seq, error='conversion timeout', diag_before=diag_before, diag=diag, polls=polls,
-             waited_us=waited, adc_config_written=ADC, **after)
+             waited_us=waited, diag_after=diag_after, adc_config_written=ADC, adc_config=adc_config)
     except Exception as e:
         errors += 1; emit('acq_error', seq=seq, error=str(e))
     seq += 1
+    if seq - collected_seq >= GC_EVERY:
+        # The slot's work is done and the next trigger is not yet due. Free memory on both sides and the duration are
+        # what a bench run needs to tell a collection from another cause of the stall (#155); their cost is unmeasured.
+        collected_seq = seq
+        free_before = gc.mem_free()
+        began = now(); gc.collect(); took = now()-began
+        print(GC_RECORD % (now(), seq, took, free_before, gc.mem_free()))

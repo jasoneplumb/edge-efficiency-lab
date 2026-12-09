@@ -2739,3 +2739,24 @@ on the issue. Nothing here has run on a board.
 - **Not decided here.** Whether a figure bounded this way meets AC-002: that is
   the operator's. The uncertainty a calibration sets (#7), and what a calibrated
   verdict reports as its bound, are open.
+## D71 — a conversion found ready late is a sample, and the recorder collects its garbage every 100 slots (#155) (2026-12-08)
+
+- **Decision.** Past its 6000 µs deadline `main.py` looks at the
+  conversion-ready flag once more. Found ready, the slot is a sample marked
+  `late_us`. The analyzer counts such samples as `late_samples`, and they do
+  not void `valid_energy`. With its sensor the recorder runs `gc.collect()`
+  every 100 slots, after a slot's work and before the next trigger.
+- **Why it voids nothing.** The codes are those of the conversion triggered at
+  `conversion_start_us`: a single shot's registers hold until the next trigger
+  (datasheet, a candidate). Only the sample's `t_us` is later, as it already
+  is for a sample whose stall fell after a poll found it ready, and the
+  analyzer's rules for sequence and spacing still apply to it.
+- **Why not before each trigger, as #155 asked.** In the committed #141 trace
+  a stall is about 5.7 ms and a slot has about 1 ms to spare. A collection of
+  that length in every slot would not fit the 10 ms period. What a collection
+  with little garbage costs on the board is not measured. Every 100 slots,
+  against stalls about every 235 to 281, one that overruns delays one trigger
+  a second and misses no slot unless it overruns by a whole period.
+- **Not decided here.** That the stall is a collection: the traces fit it and
+  no run on the board has shown it. Whether `GC_EVERY` can be 1, which waits
+  on `dur_us` from the board.

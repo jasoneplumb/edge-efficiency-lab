@@ -150,7 +150,8 @@ def report(records,start,end,whole=False):
     unseen=errors(kept,start,end,('parse_error','start'))  # a lost line may have been an edge, and a restarted recorder was not watching
     valid=measured and covered/duration>=.98 and gaps==0 and bad==0 and not lost and not any(r.get('saturated') for r in samples)
     r={'duration_s':duration,'covered_s':covered,'coverage_fraction':covered/duration,
-            'samples':len(samples),'saturated_samples':sum(1 for s in samples if s.get('saturated')),'gap_intervals':gaps,'error_records':bad,'valid_energy':valid,
+            'samples':len(samples),'late_samples':sum(1 for s in samples if 'late_us' in s),  # counted, and voids nothing (D71)
+            'saturated_samples':sum(1 for s in samples if s.get('saturated')),'gap_intervals':gaps,'error_records':bad,'valid_energy':valid,
             'energy_measured':measured,'sample_values':values,'valid_continuity':unseen==0 and not lost,
             'energy_j_covered_only':energy if measured else None,'mean_w_covered':energy/covered if covered else None,
             'median_w':statistics.median(r['p'] for r in samples) if measured else None,

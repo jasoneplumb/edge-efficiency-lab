@@ -52,8 +52,9 @@ port is lost after a suspend, #27) or `adb [-s SERIAL] shell` (--via adb).
 --serial is the board's adb serial, and is passed to unoq-ssh.sh as
 $UNOQ_SERIAL. A transport that fails is `board-unreachable`.
 
-Has run against fakes only (targets/uno-q/tests/test_bench.py); no step has
-met the board. Runs on Python 3.9.
+preflight, postflight and deploy ran on the board over SSH on 2026-12-10
+(issue #153). sudo, rec, venv and the adb path have run against fakes only
+(targets/uno-q/tests/test_bench.py). Runs on Python 3.9.
 """
 
 import argparse

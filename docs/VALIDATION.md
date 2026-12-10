@@ -1640,3 +1640,31 @@ No board. A reading of the committed trace `targets/uno-q/trials/feather-timeout
 - **Cost, not measured.** `gc.mem_free()` scans the heap's allocation table (`py/gc.c`), twice per collection, and the record is one more line a second. A collection and these together must overrun a slot's spare time by under 10 ms, or a slot is missed each second.
 - **Tests and mutations.** Eleven new tests in `test_recorder_modes.py`, with a stand-in `gc` whose duration and free memory are made up and a fake stall put where each test wants it. `tools/mutate.py`: 16 of 16 single mutations killed, one at a time in a copy of the tree, by `python3 -m unittest discover -s targets/uno-q/tests -k test_recorder_modes` (`tools/mutate.py`): no late sample, a clear flag taken as ready, a failed last read not caught, `late_us` from the trigger, the late mark dropped, its polls off by one, the mark carried on, collections every 101 slots, a drifting schedule, no collection, its duration not covering it, `free_before` read after, a collection inside a conversion, the period re-anchored on a late trigger, late samples counted outside the window, and a late sample voiding `valid_energy`. `make gate`: PASS on the pull request's head commit; its `ci` checks are the record.
 - **NOT PERFORMED.** Any run on the Feather. Open (#155): a run of an hour or more with the change, for whether timeouts remain, the `late_samples` count, `dur_us` against the stall's 5.7 ms, whether stalls remain outside the collections (which would be another cause), and whether any slot is missed.
+
+## #153: the sleep counters read around one s2idle suspend on the board (2026-12-10)
+
+2026-12-10 02:29 to 02:31 UTC, unit `2707241677`, image `20251127-441`, kernel `6.16.7-g0dd6551ae96b`, about 44 minutes after boot, over SSH on Wi-Fi. The board's USB device port was not on the bench host (adb listed nothing), and what powered the board was not recorded. No sensor. **Nothing here is a power figure, and it is one trial.** Records: `targets/uno-q/trials/sleepstats-153-2026-12-10T0229Z/`.
+
+- **Before.** `bench.py preflight --via ssh`: `ok`. `bench.py deploy --via ssh` copied the six `target/*.py` as at mainline `140a38c`, each SHA-256 read back and equal (`deploy.json`). This is the first time `bench.py`'s preflight, postflight and deploy steps met the board; its `sudo` and `rec` steps still have not.
+- **The running image's config** (`config-excerpt.txt`, from `/proc/config.gz`): `CONFIG_QCOM_STATS=m`, `CONFIG_DEBUG_FS=y`, `CONFIG_CPU_IDLE=y`, `CONFIG_ARM_PSCI_CPUIDLE=y`, `CONFIG_ARM_PSCI_CPUIDLE_DOMAIN=y`, `CONFIG_QCOM_MPM=y`, `CONFIG_SUSPEND=y`; `CONFIG_PM_DEBUG`, `CONFIG_KPROBES` and `CONFIG_FTRACE` are not set. That agrees with what the entry of 2026-12-08 read upstream, and with #28 finding no tracing.
+- **The live device tree** (`devicetree-and-cpuidle.txt`): `cpus/idle-states` holds one state, `cpu-sleep-0`. The `psci` node holds `power-domain-cpu0` to `power-domain-cpu3` and **no cluster power domain**, which is the deletion read upstream, now seen on the board. A `cpus/domain-idle-states/cluster-sleep-0` node is still there, with no domain that uses it. The `qcom,rpm-stats` node is `soc@0/sram@4690000`.
+- **`qcom_stats` was already loaded**, so the trial ran without `--load-qcom-stats`. What loaded it was not looked for.
+- **cpuidle**: driver `psci_idle`; each CPU has `WFI` and `cpu-sleep-0`. `WFI` has no `s2idle` directory, recorded as `absent`.
+- **The trial**: `cycle.py --control ssh --cycles 1 ... s2idle`, a 20 s RTC alarm, no other option. 1 of 1 passed: the same boot, `success` 0 to 1, `fail` unchanged, 16.76 s suspended by the two clocks (`suspend.json`). The two readings are 23.93 s of uptime apart.
+- **Neither RPM sleep state was entered.** `vmin` and `vlow` each read `Count: 0`, `Last Entered At: 0`, `Last Exited At: 0`, `Accumulated Duration: 0` before the suspend and after it. So neither was entered during this suspend, and by the same counters neither had been entered in the 44 minutes since boot. `Client Votes` read `0x85878587` for `vlow` and `0x0` for `vmin`, the same both times; what the bits mean was not looked up.
+- **Each CPU entered `cpu-sleep-0` through suspend-to-idle once**: `s2idle/usage` 0 to 1 on all four. `s2idle/time` rose by 2, 269, 528 and 573 microseconds (CPU 0 to 3), against 16.76 s suspended. **Why that time is so short is not established**; it is recorded as read and nothing is built on it. Between the readings the ordinary `time` of `cpu-sleep-0` rose by 6.22 to 6.70 s per CPU, close to the 6.78 s the monotonic clock ran.
+- **Power domains** (`pm_genpd_summary` in each reading): `gcc_usb30_prim` was `on` with `4ef8800.usb` `active` both times; the GPU's two domains were `off-0` before and `on` just after the resume.
+- **After.** `bench.py postflight --via ssh`: `ok`; `mem_sleep` back at `s2idle [deep]`.
+
+**What this shows, and what it does not.**
+
+- In this one s2idle suspend on `441` the RPM recorded no entry into `vmin` or `vlow`. A power figure taken in such a suspend would describe a board whose CPUs are in their per-CPU sleep state and whose SoC has not entered either RPM sleep state.
+- It agrees with the inference that the deleted cluster power domain keeps the RPM states out of reach. **It does not show that as the cause.** Other candidates were present and not separated: the USB controller's power domain was on, `vlow` carried client votes, Wi-Fi was associated (SSH came back over it), and the trial was 16.76 s long.
+- It does not show what the same suspend does on header power with USB data absent (#73), on another image, or over a longer interval.
+
+**NOT PERFORMED.**
+
+- A second trial, or a longer one.
+- A trial with the USB controller idle or unbound, or with Wi-Fi down, to separate the candidates above.
+- The meaning of the `Client Votes` words.
+- `trial.py --load-qcom-stats` on the board: the module was already there.

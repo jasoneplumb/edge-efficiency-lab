@@ -1,0 +1,40 @@
+== idle-states
+cpu-sleep-0
+entry-method
+name
+cpus/idle-states/cpu-sleep-0/ compatible=arm,idle-state  idle-state-name=power-collapse 
+== domain-idle-states
+cluster-sleep-0
+name
+== psci
+compatible
+method
+name
+power-domain-cpu0
+power-domain-cpu1
+power-domain-cpu2
+power-domain-cpu3
+== cpu0
+capacity-dmips-mhz
+clocks
+compatible
+device_type
+dynamic-power-coefficient
+enable-method
+l2-cache
+name
+next-level-cache
+phandle
+power-domain-names
+power-domains
+qcom,freq-domain
+reg
+psci 
+== rpm-stats nodes
+soc@0/sram@4690000/compatible
+== lsmod
+qcom_stats             12288  0
+== cpuidle
+psci_idle
+state0 WFI usage=45871 s2idle_usage=absent
+state1 cpu-sleep-0 usage=175718 s2idle_usage=0

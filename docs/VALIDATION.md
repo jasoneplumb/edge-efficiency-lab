@@ -1668,3 +1668,13 @@ No board. A reading of the committed trace `targets/uno-q/trials/feather-timeout
 - A trial with the USB controller idle or unbound, or with Wi-Fi down, to separate the candidates above.
 - The meaning of the `Client Votes` words.
 - `trial.py --load-qcom-stats` on the board: the module was already there.
+
+## A refused suspend is named in the trial's verdict (issue #28)
+
+2026-12-16. **Nothing was run on the board, and `deep` has not been entered.** Changed: `target/trial.py` and `host/cycle.py`; `test_trial.py` and `test_cycle.py`; `PROCEDURE.md`, an imported file, under #28. Python 3.15.2 on macOS.
+
+- **The gap.** A trial whose suspend the kernel refused had a verdict with `error` null and no reason, so `cycle.py` stopped with `verdict_fail` and a null `detail`. The reason was only in `suspend.json`.
+- **The tests written first**: 4 of the new tests failed before the change.
+- **After the change**: `make gate` exit 0.
+- **Proving the tests can fail (D5)**: 4 of 4 single mutations killed, one at a time in a copy of the tree, by `python3.15 -m unittest discover -s targets/uno-q/tests -k 'test_[ct]'` (`tools/mutate.py`): the refusal dropped from the verdict; the first record taken for a refusal; `cycle.py` ignoring it; the refusal put ahead of the wrapper's own error.
+- **NOT PERFORMED**: either script as changed on the board. That a refused `deep` there reaches the verdict rests on `suspend.py`'s object of issue #24, which has not run on the board either (above).

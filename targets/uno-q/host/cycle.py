@@ -676,8 +676,10 @@ def trial(host, a, control, password, index, out):
     if verdict.get('pass') is not True:
         checks = verdict.get('checks')
         rec['failed_checks'] = sorted(k for k, ok in checks.items() if ok is not True) if isinstance(checks, dict) else None
-        # The wrapper's own error, or why the trial stopped before the suspend; trial.py sets one of them at most.
-        why = (verdict.get(k) for k in ('error', 'stopped_before_suspend'))
+        # The wrapper's own error, or why the trial stopped before the suspend; else what suspend.py refused with.
+        refusal = verdict.get('suspend_refusal')
+        why = (verdict.get('error'), verdict.get('stopped_before_suspend'),
+               json.dumps(refusal, sort_keys=True) if isinstance(refusal, dict) else None)
         return end('verdict_fail', 'verdict', next((w for w in why if isinstance(w, str)), None))
     if rec['wake'] is not None:
         rec['wake_checks'] = checks = wake_checks(a, rec['wake'], rec['estimated_suspended_s'])

@@ -2760,3 +2760,23 @@ on the issue. Nothing here has run on a board.
 - **Not decided here.** That the stall is a collection: the traces fit it and
   no run on the board has shown it. Whether `GC_EVERY` can be 1, which waits
   on `dur_us` from the board.
+
+## D72 — the refusal of `deep` is closed as not fixable here, and a trial's verdict names it (#28) (2026-12-16)
+
+- **Decision.** #28 is closed without `deep` having been entered. `target/trial.py`
+  puts the object `target/suspend.py` refused with into its verdict as
+  `suspend_refusal`, `host/cycle.py` reports it as a failed trial's `detail`,
+  and `PROCEDURE.md` says that a listed `deep` may still be refused.
+- **Why closed.** What the issue asked for has been done: the refusal repeated,
+  the console read with consoles kept on, and newer images tried (#74). Every
+  image whose files were compared carries the same secure firmware
+  (`docs/VALIDATION.md`), and nothing in this repository builds or changes it.
+  That the firmware refuses the call is likely and not shown.
+- **Why the board's default selection is left as `deep`.** Selecting `s2idle`
+  at boot (`mem_sleep_default=s2idle` on the kernel command line, or a write at
+  boot; neither tried) is a change to the unit, and the lab's scripts name the
+  state themselves. `host/bench.py postflight` expects the default as found.
+- **Not decided here.** Whether `deep` stays in scope, which is the operator's
+  (`SPEC.md`, #157). Still open and not run: the firmware's reply to the
+  system-suspend call, the live device tree's effect on s2idle's depth, and a
+  trial on a later kernel (#157, #74).

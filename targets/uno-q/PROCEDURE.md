@@ -96,6 +96,8 @@ ls /sys/power/suspend_stats 2>/dev/null
 
 If `deep` is absent, the installed image does not expose deep suspend through this interface; stop that test, report the limitation, and use s2idle only as a separate test. No silent fallback. Inspect the live device tree (optional install `device-tree-compiler`):
 
+**A `deep` that is listed may still be refused (issue #28).** On the lab's unit `mem_sleep` reads `s2idle [deep]`, offered and selected by default, and writing `mem` to `/sys/power/state` with `deep` selected fails with `EINVAL`: on the shipped image and on each of the six others tried (`docs/VALIDATION.md`). The firmware's refusal is the likely cause, not shown. Treat it as an absent `deep`: report the limitation and test s2idle as a separate test, reported as s2idle. Because `deep` is the default, a suspend that does not write `mem_sleep` first asks for `deep`: name the state each time, as `suspend.py` does.
+
 ```sh
 sudo dtc -I fs -O dts /sys/firmware/devicetree/base > live.dts
 grep -A25 'gpio-keys {' live.dts
@@ -139,7 +141,7 @@ Use a new trace filename every time (capture refuses overwrite). The program con
 1. Selector A, Q1 drain initially disconnected. Boot UNO Q and record 60 s optimized idle after stabilization. In capture terminal type `MARK idle_start`, wait 60 s, `MARK idle_end`. Keep Wi-Fi state, LEDs, MCU heartbeat, power input and external loads identical across comparison.
 2. Confirm physical wake waveform and awake GPIO event with Q1 connected. Type `ARM_PICO 1000` and check GP17 rises for about 200 ms, and `evtest` reports expected press/release. Wait for completion before another arm.
 3. In separate SSH session authenticate sudo. Ensure manual recovery via board power button or power cycling is available. Start a new trace. Type `MARK request`, then `ARM_PICO 20000`. Immediately run `sudo python3 ~/unoq-suspend.py s2idle` in SSH terminal; do not repeatedly ping the DUT during sleep. If SSH returns before the wake pulse, record early wake, not success. Save target stdout/stderr and post-resume `journalctl -k -b` (especially PM, USB and wake IRQ messages). When the command returns, type `MARK ready` in capture; this is operator/SSH return timing, not exact kernel latency. Wait at least 5 s, type `MARK end`, then `quit`.
-4. Verify same boot ID, positive suspended interval, one intended gate pulse, lower stable power if any, and no failed suspend counter increment. Check Wi-Fi and Arduino Bridge recovery as separate tests. If no resume within a predefined 60 s after wake, use manual recovery and save partial evidence; do not continue automatic cycles. Re-run with `deep` only after s2idle is understood and deep is exposed.
+4. Verify same boot ID, positive suspended interval, one intended gate pulse, lower stable power if any, and no failed suspend counter increment. Check Wi-Fi and Arduino Bridge recovery as separate tests. If no resume within a predefined 60 s after wake, use manual recovery and save partial evidence; do not continue automatic cycles. Re-run with `deep` only after s2idle is understood and deep is exposed and has been entered once (issue #28, section 4).
 
 ### Phase 2 — MCU-triggered wake
 

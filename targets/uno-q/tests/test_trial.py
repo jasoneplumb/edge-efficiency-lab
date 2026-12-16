@@ -35,10 +35,10 @@ def stats(success, fail):
 class FakeTarget(trial.Target):
     def __init__(self, root, *, exit_status=0, after=True, same_boot=True, suspended_s=18.2,
                  success_after=1, fail_after=0, usb_after='not attached', mem_sleep='s2idle [deep]',
-                 alarm_error=None, restore_error=None):
+                 alarm_error=None, restore_error=None, refusal=None):
         super().__init__(root / 'sys', root / 'proc')
         self.outcome = dict(exit_status=exit_status, after=after, same_boot=same_boot, suspended_s=suspended_s,
-                            success_after=success_after, fail_after=fail_after, usb_after=usb_after)
+                            success_after=success_after, fail_after=fail_after, usb_after=usb_after, refusal=refusal)
         self.slept, self.rebooted, self.alarm_writes, self.alarm_error = [], 0, [], alarm_error
         self.restore_error = restore_error
         self.sysfs = FakeSysfs(root, self.received)  # the whole tree: --uart-wakeup-path may name a file outside sys/
@@ -95,6 +95,8 @@ class FakeTarget(trial.Target):
             stdout.write(json.dumps({'phase': 'after', 'same_boot': o['same_boot'],
                                      'estimated_suspended_s': o['suspended_s'],
                                      'suspend_stats': stats(o['success_after'], o['fail_after'])}) + '\n')
+        elif o['refusal']:
+            stdout.write(json.dumps(o['refusal']) + '\n')
         else:
             stderr.write('OSError: [Errno 22] Invalid argument\n')
         return o['exit_status']
@@ -137,6 +139,23 @@ class TrialTest(unittest.TestCase):
         self.assertFalse(verdict['checks']['suspend_exit_zero'])
         self.assertFalse(verdict['checks']['after_record'])
         self.assertIsNone(verdict['estimated_suspended_s'])
+
+    def test_the_verdict_carries_the_kernels_refusal(self):
+        # suspend.py's object since issue #24, for the board's refusal of `deep` (issue #28).
+        refusal = {'error': 'suspend-failed', 'mode': 'deep', 'detail': 'OSError: [Errno 22] Invalid argument'}
+        _, verdict, log, _ = self.trial(mode='deep', exit_status=1, after=False, success_after=0, fail_after=1,
+                                        refusal=refusal)
+        self.assertEqual(verdict['suspend_refusal'], refusal)
+        self.assertIsNone(verdict['error'])  # the wrapper itself did not fail
+        self.assertEqual(log[-1]['suspend_refusal'], refusal)
+
+    def test_a_suspend_that_returned_has_no_refusal(self):
+        _, verdict, _, _ = self.trial()
+        self.assertIsNone(verdict['suspend_refusal'])
+
+    def test_a_refusal_before_any_record_is_carried_too(self):
+        refusal = {'error': 'mode-not-offered', 'mode': 'deep', 'mem_sleep': '[s2idle]', 'state': 'freeze mem'}
+        self.assertEqual(trial.judge([refusal], 2)['suspend_refusal'], refusal)
 
     def test_each_check_can_fail_on_its_own(self):
         cases = {

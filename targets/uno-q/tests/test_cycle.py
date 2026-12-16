@@ -805,6 +805,21 @@ class AUnitThatEndsWithNoVerdict(CycleTest):
         self.assertEqual((failure['outcome'], failure['phase'], failure['detail']), ('verdict_fail', 'verdict', WHY_STOPPED))
         self.assertFalse([c for c in host.questions() if 'journalctl' in c['argv'][4]])
 
+    def test_a_refused_suspend_is_the_reason_of_the_failure(self):
+        refusal = {'error': 'suspend-failed', 'mode': 'deep', 'detail': 'OSError: [Errno 22] Invalid argument'}
+        v = dict(verdict(False, failed=('suspend_exit_zero', 'after_record'), suspended_s=None),
+                 suspend_refusal=refusal)
+        _, summary = self.go(FakeHost([{'verdict': v}]), cycles=1)
+        failure = summary['first_failure']
+        self.assertEqual((failure['outcome'], failure['phase']), ('verdict_fail', 'verdict'))
+        self.assertEqual(json.loads(failure['detail']), refusal)
+
+    def test_the_wrappers_own_error_comes_before_the_refusal(self):
+        v = dict(verdict(False, failed=('wrapper_completed',), suspended_s=None),
+                 error='OSError: made up', suspend_refusal={'error': 'suspend-failed', 'mode': 'deep'})
+        _, summary = self.go(FakeHost([{'verdict': v}]), cycles=1)
+        self.assertEqual(summary['first_failure']['detail'], 'OSError: made up')
+
     def test_the_questions_and_what_goes_on_their_stdin(self):
         host, _, _ = self.ended(dict(self.ENDS, journal='x' * 1000 + ' the last line ' + PASSWORD))
         unit = self.lines()[1]['unit']

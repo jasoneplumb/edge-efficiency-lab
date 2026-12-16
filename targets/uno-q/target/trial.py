@@ -13,6 +13,9 @@ with it. Everything here is written under --out and synced as it happens.
 
 The verdict is about the Linux side only, unless one of the options below is
 given. It says nothing about power or the wake pin; those need the fixture.
+When suspend.py refused, or the kernel refused it, the verdict carries the
+object suspend.py printed as `suspend_refusal` (null otherwise). A state the
+kernel offers can still be refused: `deep` on the UNO Q (issue #28).
 
 Every suspend is read around (issue #153): the RPM's sleep counters, each
 CPU's idle state counters and the power domains' summary, as sleepstats.py
@@ -273,6 +276,7 @@ def judge(recs, exit_status, error=None, restored=True):
                                and count(after, 'fail') == count(before, 'fail')),
     }
     return {'pass': all(checks.values()), 'checks': checks, 'error': error,
+            'suspend_refusal': next((r for r in recs if 'error' in r), None),  # suspend.py's own words (issue #28)
             'estimated_suspended_s': after.get('estimated_suspended_s') if after else None}
 
 

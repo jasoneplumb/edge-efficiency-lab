@@ -38,8 +38,8 @@ class Refusal(Exception):
     """An analysis that is not made. `why` is what main() prints: `error` names the rule, the rest is what broke it."""
     def __init__(self,error,**why): super().__init__(error); self.why={'error':error,**why}
 
-def errors(records,start,end,kinds=('acq_error','parse_error','start')):
-    """Count error records in the window. One without t_us (the host's parse_error) lies between its timed neighbours in file order."""
+def errors(records,start,end,kinds=('acq_error','parse_error','start','host_slept')):
+    """Count error records in the window. One without t_us (the host's parse_error and host_slept) lies between its timed neighbours in file order."""
     def hit(lo,hi): return (lo<=end and start<=hi) if lo<=hi else (lo<=end or start<=hi)  # lo>hi: the recorder's clock restarted
     bad=held=0; lo=-math.inf
     for r in records:
@@ -147,7 +147,7 @@ def report(records,start,end,whole=False):
     cut=cut_line(records) if whole else None
     kept=records if cut is None else records[:cut]+records[cut+1:]
     bad=errors(kept,start,end)
-    unseen=errors(kept,start,end,('parse_error','start'))  # a lost line may have been an edge, and a restarted recorder was not watching
+    unseen=errors(kept,start,end,('parse_error','start','host_slept'))  # a lost line may have been an edge, a restarted recorder was not watching, and a stalled one did not poll its pins (#148)
     valid=measured and covered/duration>=.98 and gaps==0 and bad==0 and not lost and not any(r.get('saturated') for r in samples)
     r={'duration_s':duration,'covered_s':covered,'coverage_fraction':covered/duration,
             'samples':len(samples),'late_samples':sum(1 for s in samples if 'late_us' in s),  # counted, and voids nothing (D71)

@@ -1678,3 +1678,14 @@ No board. A reading of the committed trace `targets/uno-q/trials/feather-timeout
 - **After the change**: `make gate` exit 0.
 - **Proving the tests can fail (D5)**: 4 of 4 single mutations killed, one at a time in a copy of the tree, by `python3.15 -m unittest discover -s targets/uno-q/tests -k 'test_[ct]'` (`tools/mutate.py`): the refusal dropped from the verdict; the first record taken for a refusal; `cycle.py` ignoring it; the refusal put ahead of the wrapper's own error.
 - **NOT PERFORMED**: either script as changed on the board. That a refused `deep` there reaches the verdict rests on `suspend.py`'s object of issue #24, which has not run on the board either (above).
+
+## #148: the analyzer counts a `host_slept` record (2026-12-28)
+
+**Nothing was run on the board or the bench host.** Changed: `host/analyze.py` (`errors()` and the continuity check), `SPEC.md` (REQ-008, REQ-024), and the new `test_host_slept.py`, on synthetic records written by hand from the record's description in SPEC.md. No trace that holds a real `host_slept` was analyzed.
+
+- **The gap.** `host_slept` (#146) has no `t_us`, and `errors()` counted only `acq_error`, `parse_error` and `start`, so a window the host slept through reported `valid_continuity` true and `error_records` 0. Its energy was void only by the sequence gap the stall causes, which a trace need not show.
+- **The change.** `host_slept` is an error record placed between its timed neighbours as a `parse_error` is, and is counted in the continuity check.
+- **Tests.** New tests in `test_host_slept.py`: inside, touching the edge, outside, with no neighbour on one side, repeated, across a recorder restart, a window with no sample, and an `acq_error` still costing energy and not continuity.
+- **Proving the tests can fail (D5)**: 2 of 2 single mutations killed, one at a time in a copy of the tree, by `python3 -m unittest discover -s targets/uno-q/tests -k host_slept` (`tools/mutate.py`): `host_slept` dropped from `errors()`' default kinds; dropped from the continuity kinds.
+- **After the change**: `make gate` exit 0.
+- **NOT PERFORMED**: the analyzer on a capture the recorder stalled in through a real host sleep. Whether a stall of the recorder misses an edge, as the issue states, is its inference from the loop not polling during a stall (#146), not a measurement here.
